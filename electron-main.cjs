@@ -43,6 +43,7 @@ try {
 }
 
 let mainWindow = null;
+let splashWindow = null;
 
 // -----------------------------------------------------------------------------
 // SYSTÈME DE MISE À JOUR DIRECT VIA L'API GITHUB RELEASES (SANS LATEST.YML)
@@ -192,9 +193,28 @@ global.triggerElectronInstallUpdate = () => {
     }
 };
 
+function createSplashWindow() {
+    splashWindow = new BrowserWindow({
+        width: 520,
+        height: 340,
+        frame: false,
+        transparent: true,
+        resizable: false,
+        alwaysOnTop: true,
+        center: true,
+        skipTaskbar: true,
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true
+        }
+    });
+    splashWindow.loadFile(path.join(__dirname, '09_Pages', 'splash.html'));
+    splashWindow.on('closed', () => { splashWindow = null; });
+}
+
 function createWindow() {
     // Chemin de l'icône de l'application (Logo tête de robot rouge et blanc)
-    const iconPath = path.join(__dirname, '01_Assets', 'Logos', 'autoframe_robot_logo.jpg');
+    const iconPath = path.join(__dirname, '01_Assets', 'Logos', 'autoframe_robot_logo.png');
 
     mainWindow = new BrowserWindow({
         width: 1440,
@@ -217,7 +237,15 @@ function createWindow() {
     mainWindow.loadURL(startUrl);
 
     mainWindow.once('ready-to-show', () => {
-        mainWindow.show();
+        setTimeout(() => {
+            if (splashWindow && !splashWindow.isDestroyed()) {
+                splashWindow.close();
+            }
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.show();
+                mainWindow.focus();
+            }
+        }, 900);
         // Vérification silencieuse de mise à jour 4 secondes après ouverture
         setTimeout(() => {
             if (global.triggerElectronUpdateCheck) {
@@ -254,6 +282,7 @@ if (!gotTheLock) {
     });
 
     app.whenReady().then(() => {
+        createSplashWindow();
         createWindow();
 
         app.on('activate', () => {

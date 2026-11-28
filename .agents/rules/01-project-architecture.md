@@ -145,6 +145,7 @@ heygen-new/
 ├── 08_Rendus/                  # [Éphémère] Sorties finales vidéo MP4 (ignoré par Git)
 ├── 09_Pages/                   # Interface utilisateur web du studio (Dashboard SPA, Studio Player)
 │   ├── home.html               # Application SPA centrale (#dashboard, #reseaux, #clients, #assets, #create_video, #settings)
+│   ├── splash.html             # Lanceur Electron (palette noir/blanc/rouge/bleu) affiché au démarrage
 │   ├── studio.html             # Studio de montage (player, timeline, onglets Vidéos, Rendus)
 │   ├── create_video.html       # Formulaire de brief et configuration de création vidéo
 │   ├── video_processus.html    # Suivi visuel et terminal des étapes de fabrication de la vidéo
