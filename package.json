@@ -85,7 +85,7 @@
     "win": {
       "target": [
         {
-          "target": "zip",
+          "target": "portable",
           "arch": [
             "x64"
           ]
@@ -93,6 +93,9 @@
       ],
       "icon": "01_Assets/Logos/autoframe_robot_logo.png",
       "artifactName": "MarvidFlow-${version}-win64.${ext}"
+    },
+    "portable": {
+      "artifactName": "MarvidFlow-${version}-win64.exe"
     }
   },
   "repository": {
