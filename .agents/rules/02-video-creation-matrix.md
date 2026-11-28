@@ -222,7 +222,13 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
    * **Règle 44 : Audio Mix Infaillible — Voix Constante, Équilibre SFX/Musique & Fondu Obligatoire** :
      - **Volume Voix Constant dès 0s (Parade au Bug `amix`)** : La voix off ne doit JAMAIS commencer faible pour monter ensuite. L'assemblage séquentiel de clips voix avec `amix` sans `normalize=0` divise le volume par le nombre d'entrées actives (atténuation jusqu'à -14 dB au début). **Obligation formelle d'assembler la voix avec `07_Scripts/build_soundtrack.cjs` (filtre `concat` natif avec tampons de silence parfaits)** pour un volume 100% stable dès la première milliseconde (-14 LUFS, True Peak -1.0 dBTP).
      - **Ducking Musique Automatique** : La musique de fond s'atténue de -10 à -14 dB (-18 à -22 dB sous la voix) dès que la voix parle, et remonte doucement (-10 à -12 dB) lors des pauses respiratoires (> 0.8s), de l'intro et de l'outro.
-     - **Sources Musicales & Bruitages Réels Prioritaires** : Obtenir la musique via `node 07_Scripts/fetch_music.cjs` (`01_Assets/Musiques/`) et les bruitages via `node 07_Scripts/fetch_sfx.cjs` (catalogue CC0/CC-BY propre / Openverse avant fallback adouci `sfx.py --peak 0.35`).
+     - **Sources Musicales & Bruitages Réels Prioritaires** : Obtenir la musique via `node 07_Scripts/fetch_music.cjs` (`01_Assets/Musiques/`) et les bruitages via `node 07_Scripts/fetch_sfx.cjs` selon la **chaîne de priorité SFX obligatoire** :
+       1. 🥇 `01_Assets/SFX/Custom/` — Stock personnel utilisateur (**PRIORITÉ ABSOLUE, vérifié en PREMIER, jamais contourné**)
+       2. 🥈 `01_Assets/SFX/` — Cache local des SFX déjà téléchargés
+       3. 🥉 `.agents/skills/media-use/audio/assets/sfx/` — Catalogue bundled CC0/CC-BY propre
+       4. 🔍 Openverse — Recherche de vrais enregistrements CC0
+       5. ⚡ Earshot Make (`node 07_Scripts/earshot.cjs make "QUERY"`) — Génération IA pro (252 designs + 99 recettes, **qualité pro, zéro download**)
+       6. 🛟 DSP `sfx.py` — Dernier recours d'urgence uniquement
      - **Outillage Unifié Obligatoire (`build_soundtrack.cjs` + `normalize_audio.cjs`)** : Toujours utiliser **`node 07_Scripts/build_soundtrack.cjs`** (avec `--clips`/`--voice`, `--music`, `--music-start`, `--sfx <json>`) plutôt que des scripts Python/FFmpeg jetables dans `scratch/`.
      - **Équilibre SFX vs Musique (Calibration par True Peak `max_volume`, Jamais par `mean_volume` Global)** : Les SFX percussifs ayant une traîne silencieuse qui baisse artificiellement `mean_volume` de 15 à 30 dB, calibrer impérativement chaque SFX par son **pic maximal mesuré (`targetPeakDb - max_volume`)** relativement au lit musical (`-16 LUFS` sans voix / `-18 à -22 dB` sous la voix) : `ui` (`click-soft`, `pop`, `chime`) pic max **`-22.5 dBFS`**, `whoosh` pic max **`-18.5 dBFS`**, `impact` (`impact-bass`, `heartbeat`) pic max **`-15.0 dBFS`** avec passe-bas doux et `alimiter=limit=0.90`.
      - **Fondu de Sortie Musique Obligatoire (`afade=t=out`)** : Toute piste musicale DOIT impérativement comporter un fondu de sortie progressif de 2.0s à 2.5s avant la fin de la vidéo, exportée en `.mp3` 192 kbps (`normalize_audio.cjs --ar 48000`). Aucune vidéo ne doit s'achever sur une coupure audio sèche.
@@ -300,7 +306,8 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
 | `fetch_map.cjs` | Génération de cartes géographiques HD sans watermark (5 styles: dark, voyager, light, satellite, osm) | `node 07_Scripts/fetch_map.cjs --query "Paris, France" [--style dark]` |
 | `fetch_flag.cjs` | Téléchargement de drapeaux nationaux & territoriaux (SVG vectoriel & PNG gratuits) | `node 07_Scripts/fetch_flag.cjs <pays>` |
 | `fetch_music.cjs` | Téléchargement de vraies musiques libres de droit (`war`, `dramatic`, `epic`, `somber`, `suspense`, `tech`, `sports`, `chill`) | `node 07_Scripts/fetch_music.cjs --mood <mood>` |
-| `fetch_sfx.cjs` | Récupération de bruitages propres (CC0/CC-BY, Openverse, fallback `sfx.py --peak 0.35`) | `node 07_Scripts/fetch_sfx.cjs --batch "click-soft,whoosh-short,impact-bass-1"` |
+| `fetch_sfx.cjs` | Récupération de bruitages (Custom P0 > cache > bundled CC0 > Openverse > **Earshot make** > DSP) | `node 07_Scripts/fetch_sfx.cjs --batch "click-soft,whoosh-short,impact-bass-1"` |
+| `earshot.cjs` | Wrapper Earshot IA — génération / analyse / écoute SFX pro (252 designs, 99 recettes) | `node 07_Scripts/earshot.cjs make "soft whoosh" -o out.wav` · `node 07_Scripts/earshot.cjs describe file.mp3` |
 | `normalize_audio.cjs` | Normalisation sonore 48 kHz aux normes broadcast (-14 LUFS) | `node 07_Scripts/normalize_audio.cjs --input <in> --out <out> --ar 48000` |
 | `generate_bg.cjs` | Générateur universel d'arrière-plans animés (SaaS avec néons lissés, gradients, waves, aurora, grid) | `node 07_Scripts/generate_bg.cjs --style saas [--bg "#ffffff"] [--accent "#e11d48"]` |
 | `remove_bg.cjs` | Détourage automatique d'images | `node 07_Scripts/remove_bg.cjs <image>` |

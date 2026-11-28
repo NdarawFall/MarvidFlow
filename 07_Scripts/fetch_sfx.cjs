@@ -19,6 +19,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const SFX_DIR = path.resolve(ROOT_DIR, '01_Assets', 'SFX');
+const CUSTOM_SFX_DIR = path.resolve(SFX_DIR, 'Custom');
 const BUNDLED_SFX_DIR = path.resolve(ROOT_DIR, '.agents', 'skills', 'media-use', 'audio', 'assets', 'sfx');
 const SFX_PY = path.resolve(__dirname, 'sfx.py');
 
@@ -42,9 +43,58 @@ function isValidAudioFile(filePath) {
     }
 }
 
-// Création du dossier SFX s'il n'existe pas
+// Création des dossiers SFX s'ils n'existent pas
 if (!fs.existsSync(SFX_DIR)) {
     fs.mkdirSync(SFX_DIR, { recursive: true });
+}
+if (!fs.existsSync(CUSTOM_SFX_DIR)) {
+    fs.mkdirSync(CUSTOM_SFX_DIR, { recursive: true });
+}
+
+const AUDIO_EXTS = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.flac']);
+
+function listAudioFilesRecursive(dir) {
+    if (!fs.existsSync(dir)) return [];
+    const results = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+            results.push(...listAudioFilesRecursive(full));
+        } else if (AUDIO_EXTS.has(path.extname(entry.name).toLowerCase())) {
+            results.push(full);
+        }
+    }
+    return results;
+}
+
+/**
+ * Priorité absolue : cherche d'abord dans le stock personnel de l'utilisateur (01_Assets/SFX/Custom/)
+ */
+function matchCustomSfx(query) {
+    const files = listAudioFilesRecursive(CUSTOM_SFX_DIR);
+    if (!files.length) return null;
+    const rawQ = String(query || '').toLowerCase().trim();
+    const qSlug = rawQ.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const tokens = qSlug.split('_').filter(t => t.length >= 2);
+
+    let best = null;
+    let bestScore = 0;
+    for (const filePath of files) {
+        const base = path.basename(filePath, path.extname(filePath)).toLowerCase();
+        const baseNorm = base.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        let score = 0;
+        if (baseNorm === qSlug) score = 100;
+        else if (baseNorm.includes(qSlug) || qSlug.includes(baseNorm)) score = 70;
+        else if (tokens.length > 0) {
+            const matched = tokens.filter(t => baseNorm.includes(t)).length;
+            if (matched > 0) score = Math.round((matched / tokens.length) * 50);
+        }
+        if (score > bestScore && isValidAudioFile(filePath)) {
+            bestScore = score;
+            best = { fullPath: filePath, filename: path.basename(filePath), score };
+        }
+    }
+    return best;
 }
 
 // Catalogue local CC0/CC-BY déjà inclus dans .agents/skills/media-use/audio/assets/sfx/
@@ -284,6 +334,17 @@ async function getOrFetchSfx(query, customOutPath = null, options = {}) {
     const defaultWav = path.resolve(SFX_DIR, `${slug}.wav`);
     const targetPath = customOutPath || defaultMp3;
 
+    // 0. PRIORITÉ ABSOLUE : Stock personnel de l'utilisateur (01_Assets/SFX/Custom/)
+    const customMatch = matchCustomSfx(query);
+    if (customMatch) {
+        console.log(`✅ [SFX Custom Utilisateur] "${query}" -> ${customMatch.filename}`);
+        if (customOutPath) {
+            fs.copyFileSync(customMatch.fullPath, customOutPath);
+            return { path: customOutPath, source: 'custom', title: customMatch.filename };
+        }
+        return { path: customMatch.fullPath, source: 'custom', title: customMatch.filename };
+    }
+
     // 1. Vérification du cache local valide (unless --force)
     if (!force) {
         if (isValidAudioFile(targetPath)) {
@@ -345,14 +406,34 @@ async function getOrFetchSfx(query, customOutPath = null, options = {}) {
         }
     }
 
-    // 4. Fallback Earshot (Synthèse procédurale adoucie par code DSP)
-    const recipe = matchEarshotRecipe(query);
+    // 4. Earshot RÉEL (make — 252 designs + 99 recettes, qualité pro, zéro download)
     const earshotTarget = targetPath.endsWith('.mp3') ? targetPath.replace(/\.mp3$/, '.wav') : targetPath;
-    console.log(`⚡ [SFX Earshot] Synthèse procédurale DSP (recette: "${recipe}")...`);
-    const generated = generateEarshotSfx(recipe, earshotTarget);
+    console.log(`⚡ [SFX Earshot Make] Génération IA pro pour : "${query}"...`);
+    try {
+        const { spawnSync } = require('child_process');
+        const earshotRes = spawnSync(
+            process.execPath,
+            [path.resolve(__dirname, 'earshot.cjs'), 'make', query, '-o', earshotTarget],
+            { cwd: ROOT_DIR, stdio: 'pipe', timeout: 60000 }
+        );
+        if (earshotRes.status === 0 && isValidAudioFile(earshotTarget)) {
+            console.log(`✅ [SFX Earshot Make] "${query}" -> ${path.basename(earshotTarget)}`);
+            return { path: earshotTarget, source: 'earshot-make', title: `${query} (Earshot)` };
+        }
+        const stderr = earshotRes.stderr ? earshotRes.stderr.toString().slice(0, 200) : '';
+        console.warn(`⚠️ [SFX Earshot Make] Échec (code ${earshotRes.status}): ${stderr}`);
+    } catch (earshotErr) {
+        console.warn(`⚠️ [SFX Earshot Make] Erreur : ${earshotErr.message}`);
+    }
+
+    // 5. Dernier recours : synthèse DSP locale (earshot.cjs non disponible)
+    const recipe = matchEarshotRecipe(query);
+    const dspTarget = earshotTarget;
+    console.log(`⚡ [SFX DSP Fallback] Synthèse procédurale d'urgence (recette: "${recipe}")...`);
+    const generated = generateEarshotSfx(recipe, dspTarget);
     if (generated) {
-        console.log(`✅ [SFX Earshot] Effet synthétisé avec succès par code : ${path.basename(earshotTarget)}`);
-        return { path: earshotTarget, source: 'earshot', title: `${recipe} (Earshot DSP)` };
+        console.log(`✅ [SFX DSP] Effet de secours synthétisé : ${path.basename(dspTarget)}`);
+        return { path: dspTarget, source: 'earshot-dsp', title: `${recipe} (DSP)` };
     }
 
     throw new Error(`Impossible d'obtenir le bruitage pour : "${query}"`);

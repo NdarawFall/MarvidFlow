@@ -97,6 +97,8 @@ desktop.ini
 
 __pycache__/
 *.pyc
+tools/earshot/
+
 
 
 # COMPOSITIONS ET SCENES LOCALES (SEUL .gitkeep EST SUIVI)
