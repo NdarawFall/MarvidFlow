@@ -85,26 +85,14 @@
     "win": {
       "target": [
         {
-          "target": "nsis",
+          "target": "zip",
           "arch": [
             "x64"
           ]
         }
       ],
-      "icon": "01_Assets/Logos/autoframe_robot_logo.png"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowElevation": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "runAfterFinish": true,
-      "shortcutName": "MarvidFlow Studio",
-      "uninstallDisplayName": "MarvidFlow Studio ${version}",
-      "artifactName": "MarvidFlow-Setup-${version}.${ext}",
-      "deleteAppDataOnUninstall": false
+      "icon": "01_Assets/Logos/autoframe_robot_logo.png",
+      "artifactName": "MarvidFlow-${version}-win64.${ext}"
     }
   },
   "repository": {
