@@ -406,33 +406,13 @@ async function getOrFetchSfx(query, customOutPath = null, options = {}) {
         }
     }
 
-    // 4. Earshot RÉEL (make — 252 designs + 99 recettes, qualité pro, zéro download)
-    const earshotTarget = targetPath.endsWith('.mp3') ? targetPath.replace(/\.mp3$/, '.wav') : targetPath;
-    console.log(`⚡ [SFX Earshot Make] Génération IA pro pour : "${query}"...`);
-    try {
-        const { spawnSync } = require('child_process');
-        const earshotRes = spawnSync(
-            process.execPath,
-            [path.resolve(__dirname, 'earshot.cjs'), 'make', query, '-o', earshotTarget],
-            { cwd: ROOT_DIR, stdio: 'pipe', timeout: 60000 }
-        );
-        if (earshotRes.status === 0 && isValidAudioFile(earshotTarget)) {
-            console.log(`✅ [SFX Earshot Make] "${query}" -> ${path.basename(earshotTarget)}`);
-            return { path: earshotTarget, source: 'earshot-make', title: `${query} (Earshot)` };
-        }
-        const stderr = earshotRes.stderr ? earshotRes.stderr.toString().slice(0, 200) : '';
-        console.warn(`⚠️ [SFX Earshot Make] Échec (code ${earshotRes.status}): ${stderr}`);
-    } catch (earshotErr) {
-        console.warn(`⚠️ [SFX Earshot Make] Erreur : ${earshotErr.message}`);
-    }
-
-    // 5. Dernier recours : synthèse DSP locale (earshot.cjs non disponible)
+    // 4. Fallback synthèse DSP locale (sfx.py)
     const recipe = matchEarshotRecipe(query);
-    const dspTarget = earshotTarget;
-    console.log(`⚡ [SFX DSP Fallback] Synthèse procédurale d'urgence (recette: "${recipe}")...`);
+    const dspTarget = targetPath.endsWith('.mp3') ? targetPath.replace(/\.mp3$/, '.wav') : targetPath;
+    console.log(`⚡ [SFX DSP Fallback] Synthèse procédurale (recette: "${recipe}")...`);
     const generated = generateEarshotSfx(recipe, dspTarget);
     if (generated) {
-        console.log(`✅ [SFX DSP] Effet de secours synthétisé : ${path.basename(dspTarget)}`);
+        console.log(`✅ [SFX DSP] Effet synthétisé avec succès : ${path.basename(dspTarget)}`);
         return { path: dspTarget, source: 'earshot-dsp', title: `${recipe} (DSP)` };
     }
 

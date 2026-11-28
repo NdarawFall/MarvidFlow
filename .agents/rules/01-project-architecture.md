@@ -48,9 +48,7 @@ heygen-new/
 │       ├── hyperframes/        # Moteur HyperFrames de rendu vidéo HTML/CSS/JS
 │       ├── hyperframes-animation/ # Bibliothèque de techniques d'animation
 │       ├── Joseph_Edit_Skills/ # 17 règles de montage vidéo par Joseph / Ultimate Editors
-│       ├── media-use/          # Résolution et mixage de médias locaux et IA
-│       ├── earshot/            # Skill de génération SFX pro avec Earshot IA (make, describe, listen)
-│       └── real-sound/        # Skill pipeline complet de sound design (analyze, mix, master, qa)
+│       └── media-use/          # Résolution et mixage de médias locaux et IA
 ├── 00_Skills/                  # Anciens modules de compétences pérennes
 │   ├── tegaki_handwriting/     # Moteur d'animation d'écriture manuscrite vectorielle SVG
 │   ├── video_design_mastery/   # Principes de design vidéo
@@ -106,8 +104,7 @@ heygen-new/
 │   ├── generate_voice.cjs      # Synthèse vocale IA réaliste (ElevenLabs / Edge TTS)
 │   ├── generate_music.py       # Génération de pistes musicales procédurales
 │   ├── sfx.py                  # Moteur d'effets sonores et bruitages procéduraux
-│   ├── fetch_sfx.cjs           # Moteur hybride SFX : Custom (P0) > cache > bundled CC0 > Openverse > Earshot make > DSP
-│   ├── earshot.cjs             # Wrapper Node.js vers Earshot IA Python (make/describe/listen/mcp) — moteur SFX pro
+│   ├── fetch_sfx.cjs           # Moteur hybride SFX : Custom (P0) > cache > bundled CC0 > Openverse > DSP sfx.py
 │   ├── coverr.cjs              # Moteur de recherche et téléchargement de vidéos B-Roll HD/4K
 │   ├── transcribe_subtitles.cjs# Calage temporel mot-à-mot des sous-titres
 │   ├── brandfetch.cjs          # Extraction automatique de logos officiels de marques (SVG/PNG)
@@ -164,18 +161,6 @@ heygen-new/
     ├── DOCUMENTATION_CREATION_VIDEO.md  # Guide complet de création vidéo
     └── MARVIDFLOW_AI_COACH_SKILL.md     # Master prompt / Skill IA pour le brainstorming externe
 ```
-
-> [!IMPORTANT]
-> **Dossier `tools/`** (gitignore, lourd, non versionné) :
-> ```
-> tools/
-> └── earshot/            # Moteur SFX IA Earshot (Leonxlnx/earshot) — 252 sons + 99 recettes
->     ├── .venv/          # Env Python (pip --prefix, ~500 MB, Python 3.14)
->     ├── .cache/         # Modèles CLAP + AST cachés (~1.1 GB, via earshot doctor --fetch)
->     └── skills/         # Skills Earshot copiés dans .agents/skills/ (earshot/ + real-sound/)
-> ```
-> **Invocation** : `node 07_Scripts/earshot.cjs make "QUERY" -o FILE.wav`
-> — Le wrapper `earshot.cjs` configure automatiquement PYTHONPATH + EARSHOT_HOME + ffmpeg.
 
 ---
 
