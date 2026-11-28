@@ -96,12 +96,11 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
+      "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "runAfterFinish": true,
-      "installerHeader": "build/installerHeader.bmp",
-      "installerSidebar": "build/installerSidebar.bmp",
       "shortcutName": "MarvidFlow Studio",
       "uninstallDisplayName": "MarvidFlow Studio ${version}",
       "artifactName": "MarvidFlow-Setup-${version}.${ext}",
