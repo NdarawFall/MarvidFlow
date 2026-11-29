@@ -43,13 +43,14 @@
     "topojson-client": "^3.1.0"
   },
   "devDependencies": {
-    "electron": "^45.3.2",
+    "electron": "^33.4.11",
     "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.marvidflow.studio",
     "productName": "MarvidFlow",
     "copyright": "Copyright © 2026 Ndaraw Fall",
+    "disableAsarIntegrity": true,
     "directories": {
       "output": "dist"
     },
