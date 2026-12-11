@@ -125,44 +125,11 @@
                 <span>Mettre à jour</span>
             </button>
 
-            <!-- Profil Utilisateur & Connexion Google (tout au fond à droite) -->
+            <!-- Profil Utilisateur (sans modal de connexion) -->
             <div class="user-profile-menu-container" style="position: relative;">
-                <button type="button" id="userProfileBtn" onclick="toggleUserProfileMenu(event)" title="Compte Utilisateur" style="width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04)); border: 1.5px solid rgba(255, 255, 255, 0.2); display: flex; align-items: center; justify-content: center; color: #ffffff; cursor: pointer; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);" onmouseover="this.style.borderColor='rgba(255,255,255,0.4)'; this.style.transform='scale(1.04)'" onmouseout="this.style.borderColor='rgba(255,255,255,0.2)'; this.style.transform='scale(1)'">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                <button type="button" id="userProfileBtn" title="Session locale" style="width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03)); border: 1px solid rgba(255, 255, 255, 0.16); display: flex; align-items: center; justify-content: center; color: #e4e4e7; cursor: default;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width: 15px; height: 15px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                 </button>
-
-                <!-- Popover / Dropdown de connexion -->
-                <div id="userProfileDropdown" style="display: none; position: absolute; top: calc(100% + 10px); right: 0; width: 300px; background: rgba(16, 17, 24, 0.97); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; box-shadow: 0 20px 48px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05); padding: 20px; z-index: 10000; font-family: 'Inter', sans-serif;">
-                    <div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px;">
-                        <div style="width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 255, 255, 0.08); border: 1.5px solid rgba(255, 255, 255, 0.16); display: flex; align-items: center; justify-content: center; color: #ffffff;">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width: 26px; height: 26px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-                        </div>
-                        <div>
-                            <div style="font-size: 14px; font-weight: 700; color: #ffffff; letter-spacing: -0.2px;">MarvidFlow Studio</div>
-                            <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">Session locale (Invité)</div>
-                        </div>
-
-                        <p style="font-size: 11.5px; line-height: 1.5; color: #a1a1aa; margin: 0; padding: 0 4px;">
-                            Connectez-vous pour synchroniser vos projets, vos modèles IA et vos clés de rendu sur tous vos postes.
-                        </p>
-
-                        <!-- Bouton Google moderne non-cliquable -->
-                        <div style="width: 100%; margin-top: 4px; position: relative;">
-                            <div style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 16px; background: #ffffff; color: #1f1f1f; border-radius: 24px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 6px rgba(0,0,0,0.2); cursor: default; user-select: none; opacity: 0.95;">
-                                <svg style="width: 18px; height: 18px;" viewBox="0 0 24 24">
-                                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-                                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
-                                </svg>
-                                <span>Continuer avec Google</span>
-                            </div>
-                            <div style="font-size: 10px; color: #71717a; margin-top: 6px; font-weight: 500;">
-                                Intégration cloud prochainement disponible
-                            </div>
-                        </div>
-                    </div>
-                </div>
             </div>
         </div>
     </header>
@@ -227,7 +194,7 @@
                     </div>
                 </button>
 
-                <button type="button" id="btnSidebarLanguage" class="sidebar-nav-item sidebar-footer-btn btn-sidebar-lang" onclick="if (typeof showToast === 'function') showToast('Langue : Français (seule langue disponible pour le moment)', '🇫🇷')" title="Langue : Français">
+                <button type="button" id="btnSidebarLanguage" class="sidebar-nav-item sidebar-footer-btn btn-sidebar-lang" title="Langue : Français">
                     <div class="sidebar-item-left">
                         <svg viewBox="0 0 24 16" width="16" height="11" style="width: 16px; height: 11px; border-radius: 2px; overflow: hidden; stroke: none; opacity: 1; flex-shrink: 0;">
                             <rect x="0" y="0" width="8" height="16" fill="#0055A4"></rect>

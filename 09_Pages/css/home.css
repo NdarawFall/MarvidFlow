@@ -356,23 +356,13 @@
             color: var(--text-primary);
         }
 
-        /* Bouton Aide & Support : discret et aligné avec le reste du footer */
+        /* Bouton Aide & Support : identique aux autres boutons du footer */
         .btn-sidebar-help {
-            background: rgba(255, 255, 255, 0.04) !important;
-            border: 1px solid rgba(255, 255, 255, 0.08) !important;
-            color: var(--text-primary) !important;
-            font-weight: 500 !important;
             margin-top: 2px;
         }
 
-        .btn-sidebar-help:hover {
-            background: rgba(255, 255, 255, 0.09) !important;
-            border-color: rgba(255, 255, 255, 0.16) !important;
-            color: #ffffff !important;
-        }
-
         .btn-sidebar-help svg {
-            color: #ffffff !important;
+            color: currentColor;
         }
 
         /* Bouton Regarder le tutoriel : Fond rouge, texte blanc */
@@ -2971,23 +2961,29 @@
             border-radius: 6px;
         }
 
-        /* TOAST NOTIFICATION */
+        /* TOAST NOTIFICATION (haut de page centré, verre sombre minimal) */
         #appToast {
             position: fixed;
-            bottom: 24px;
-            right: 24px;
-            background: #141418;
-            border: 1px solid rgba(255, 255, 255, 0.25);
-            color: #ffffff;
-            padding: 12px 18px;
-            border-radius: var(--radius-sm);
-            font-size: 13px;
-            font-weight: 600;
+            top: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(14, 14, 18, 0.92);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #f4f4f5;
+            padding: 9px 18px;
+            border-radius: 999px;
+            font-size: 12.5px;
+            font-weight: 500;
+            letter-spacing: -0.01em;
             display: none;
             align-items: center;
-            gap: 10px;
-            z-index: 9999;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8);
+            gap: 8px;
+            z-index: 99999;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            max-width: min(520px, calc(100vw - 32px));
+            white-space: nowrap;
         }
     
 

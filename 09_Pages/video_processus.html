@@ -39,10 +39,13 @@
             font-family: 'Inter', system-ui, -apple-system, sans-serif;
             background-color: var(--bg-base);
             color: var(--text-primary);
-            min-height: 100vh;
+            height: 100vh;
+            width: 100vw;
             display: flex;
             flex-direction: column;
-            overflow-x: hidden;
+            overflow: hidden;
+            font-size: 13px;
+            -webkit-font-smoothing: antialiased;
         }
 
         /* --- TOP NAV --- */
@@ -143,15 +146,69 @@
             box-shadow: 0 2px 8px rgba(220, 38, 38, 0.35);
         }
 
-        /* --- MAIN CONTAINER --- */
+        /* --- MAIN CONTAINER (2 colonnes fixes, zéro scroll page) --- */
         main.process-container {
-            max-width: 860px;
+            max-width: 1320px;
             width: 100%;
+            flex: 1;
+            min-height: 0;
             margin: 0 auto;
-            padding: 40px 24px 90px 24px;
+            padding: 18px 24px 20px 24px;
             display: flex;
             flex-direction: column;
-            gap: 24px;
+            gap: 14px;
+            overflow: hidden;
+        }
+
+        .process-split-grid {
+            display: grid;
+            grid-template-columns: 1.3fr 1fr;
+            gap: 16px;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .process-left-col {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .process-right-col {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            overflow: hidden;
+            background: #070709;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: var(--radius-lg);
+        }
+
+        .terminal-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #a1a1aa;
+            flex-shrink: 0;
+        }
+
+        .terminal-panel-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #ef4444;
+            box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+            display: inline-block;
+            margin-right: 8px;
         }
 
         /* --- HERO CARD --- */
@@ -277,15 +334,25 @@
             100% { transform: translateX(100%); }
         }
 
-        /* --- STEPS LIST --- */
+        /* --- STEPS LIST (auto-animation sans scroll manuel) --- */
         .steps-container {
             background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
+            border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: var(--radius-lg);
-            padding: 24px;
+            padding: 18px 20px;
             display: flex;
             flex-direction: column;
-            gap: 12px;
+            gap: 10px;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+            scrollbar-width: none;
+            -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 8%, #000 90%, transparent 100%);
+            mask-image: linear-gradient(180deg, transparent 0%, #000 8%, #000 90%, transparent 100%);
+        }
+        .steps-container::-webkit-scrollbar {
+            display: none;
         }
 
         .step-item {
@@ -306,9 +373,10 @@
 
         .step-item.active {
             opacity: 1;
-            background: rgba(56, 189, 248, 0.05);
-            border-color: rgba(56, 189, 248, 0.35);
-            box-shadow: 0 0 20px rgba(56, 189, 248, 0.08);
+            background: rgba(239, 68, 68, 0.06);
+            border-color: rgba(239, 68, 68, 0.42);
+            box-shadow: 0 0 24px rgba(239, 68, 68, 0.1);
+            transform: scale(1.01);
         }
 
         .step-item.completed {
@@ -389,19 +457,21 @@
             color: var(--accent-emerald);
         }
 
-        /* --- TERMINAL LIVE LOG --- */
+        /* --- TERMINAL LIVE LOG (colonne fixe à droite) --- */
         .terminal-box {
-            background: #050508;
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-md);
-            padding: 16px;
+            background: transparent;
+            border: none;
+            border-radius: 0;
+            padding: 14px 16px;
             font-family: 'JetBrains Mono', monospace;
-            font-size: 11.5px;
+            font-size: 11px;
             color: #d1d5db;
             display: flex;
             flex-direction: column;
             gap: 6px;
-            max-height: 150px;
+            flex: 1;
+            min-height: 0;
+            max-height: none;
             overflow-y: auto;
         }
 
@@ -488,85 +558,76 @@
 </head>
 <body>
 
-    <!-- TOP NAVIGATION BAR -->
-    <header class="top-nav">
+    <!-- TOP BAR MINIMALISTE (sans menu de navigation) -->
+    <header class="top-nav" style="border-bottom: 1px solid rgba(255, 255, 255, 0.07); height: 50px; min-height: 50px; padding: 0 24px;">
         <div class="nav-left">
-            <a href="home.html" class="nav-btn btn-icon-home" title="Accueil" aria-label="Accueil">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+            <a href="home.html" class="nav-btn btn-icon-home" title="Retour à l'accueil" aria-label="Accueil">
+                <svg class="icon" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
             </a>
-            <a href="home.html" class="brand-badge" title="MarvidFlow V1.0">
+            <a href="home.html" class="brand-badge" title="MarvidFlow">
                 <span class="brand-name">MarvidFlow</span>
-                <span class="brand-version">V1.0</span>
             </a>
         </div>
-
-        <nav class="nav-links">
-            <a href="home.html#reseaux" class="nav-btn">
-                <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="15" rx="2" ry="2"></rect><polyline points="17 2 12 7 7 2"></polyline></svg>
-                <span>Chaînes & Vidéos</span>
-            </a>
-            <a href="studio.html" class="nav-btn">
-                <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line></svg>
-                <span>Studio</span>
-            </a>
-            <a href="home.html#settings" class="nav-btn">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                <span>Paramètres</span>
-            </a>
-            <a href="create_video.html" class="nav-btn btn-create-video">
-                <svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                <span>Créer une Vidéo</span>
-            </a>
-        </nav>
     </header>
 
-    <!-- MAIN PROCESS VIEW -->
+    <!-- MAIN PROCESS VIEW (2 colonnes fixes, zéro scroll) -->
     <main class="process-container">
 
-        <!-- HEADER HERO -->
-        <div class="process-hero-card">
-            <div class="process-title-row">
-                <div class="process-title-group">
-                    <h1 class="process-title">
-                        <svg class="icon spinner" style="width:24px; height:24px; color:var(--accent-cyan);" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-dasharray="32" stroke-linecap="round"></circle></svg>
-                        <span>Création de votre Vidéo en direct</span>
-                    </h1>
-                    <p class="process-prompt-preview" id="previewPromptText">Chargement du prompt et des paramètres...</p>
+        <div class="process-split-grid">
+            <!-- COLONNE GAUCHE : progression + étapes animées -->
+            <div class="process-left-col">
+                <!-- HEADER HERO COMPACT -->
+                <div class="process-hero-card" style="padding: 18px 22px; gap: 14px;">
+                    <div class="process-title-row">
+                        <div class="process-title-group">
+                            <h1 class="process-title" style="font-size: 18px; font-weight: 700;">
+                                <svg class="icon spinner" style="width:18px; height:18px; color:#ef4444;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-dasharray="32" stroke-linecap="round"></circle></svg>
+                                <span>Création en cours</span>
+                            </h1>
+                            <p class="process-prompt-preview" id="previewPromptText">Chargement du prompt et des paramètres...</p>
+                        </div>
+
+                        <div class="process-badges">
+                            <span class="badge-pill" id="badgeChannel">Chaîne : Aucune</span>
+                            <span class="badge-pill" id="badgeFormat">Format : 16:9</span>
+                            <span class="badge-pill" id="badgeAudio">Audio : Voix off + Musique</span>
+                            <span class="badge-pill" id="badgeSubtitles">Sous-titres : Oui</span>
+                            <span class="badge-pill" id="badgeScript" style="display:none; border-color: rgba(220, 38, 38, 0.4); color: #ff5264; font-weight:700;">📜 Script : Horodaté</span>
+                            <span class="badge-pill" id="badgeTotalSteps" style="border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; font-weight:600;">-- étapes actives</span>
+                        </div>
+                    </div>
+
+                    <!-- BARRE DE PROGRESSION -->
+                    <div class="progress-box">
+                        <div class="progress-meta-row">
+                            <span id="currentPhaseLabel" style="color:#f4f4f5;">Initialisation du pipeline IA...</span>
+                            <span id="percentText" style="font-family:'JetBrains Mono', monospace; color:#ef4444;">0%</span>
+                        </div>
+                        <div class="progress-track" style="height: 5px;">
+                            <div class="progress-fill" id="progressFillBar" style="width: 0%; background: linear-gradient(90deg, #ef4444, #ffffff);"></div>
+                        </div>
+                    </div>
                 </div>
 
-                <div class="process-badges">
-                    <span class="badge-pill" id="badgeChannel">Chaîne : Aucune</span>
-                    <span class="badge-pill" id="badgeFormat">Format : 16:9</span>
-                    <span class="badge-pill" id="badgeAudio">Audio : Voix off + Musique</span>
-                    <span class="badge-pill" id="badgeSubtitles">Sous-titres : Oui</span>
-                    <span class="badge-pill" id="badgeScript" style="display:none; border-color: rgba(220, 38, 38, 0.4); color: #ff5264; font-weight:700;">📜 Script : Horodaté</span>
-                    <span class="badge-pill" id="badgeTotalSteps" style="border-color: rgba(56, 189, 248, 0.4); color: var(--accent-cyan); font-weight:700;">-- étapes actives</span>
+                <!-- LISTE DYNAMIQUE DES ÉTAPES DU PROCESSUS -->
+                <div class="steps-container" id="stepsList">
+                    <!-- Rendu dynamique par JavaScript en fonction du prompt et des options -->
                 </div>
             </div>
 
-            <!-- BARRE DE PROGRESSION -->
-            <div class="progress-box">
-                <div class="progress-meta-row">
-                    <span id="currentPhaseLabel" style="color:#ffffff;">Initialisation du pipeline IA...</span>
-                    <span id="percentText" style="font-family:'JetBrains Mono', monospace; color:var(--accent-cyan);">0%</span>
+            <!-- COLONNE DROITE : JOURNAL & ERREURS FIXE -->
+            <aside class="process-right-col">
+                <div class="terminal-panel-header">
+                    <span><span class="terminal-panel-dot"></span>Journal &amp; erreurs</span>
+                    <span style="font-size: 10px; color: #71717a;">En direct</span>
                 </div>
-                <div class="progress-track">
-                    <div class="progress-fill" id="progressFillBar" style="width: 0%;"></div>
+                <div class="terminal-box" id="terminalBox">
+                    <div class="terminal-line">
+                        <span class="terminal-time" id="initTime">00:00:00</span>
+                        <span class="terminal-text info">[SYSTEM] Démarrage du processus de création vidéo piloté par l'IA...</span>
+                    </div>
                 </div>
-            </div>
-        </div>
-
-        <!-- LISTE DYNAMIQUE DES ÉTAPES DU PROCESSUS (Injectée selon les facteurs) -->
-        <div class="steps-container" id="stepsList">
-            <!-- Rendu dynamique par JavaScript en fonction du prompt et des options -->
-        </div>
-
-        <!-- LIVE TERMINAL CONSOLE -->
-        <div class="terminal-box" id="terminalBox">
-            <div class="terminal-line">
-                <span class="terminal-time" id="initTime">00:00:00</span>
-                <span class="terminal-text info">[SYSTEM] Démarrage du processus de création vidéo piloté par l'IA...</span>
-            </div>
+            </aside>
         </div>
 
         <!-- COMPLETION BAR (SHOWN WHEN DONE OR INTERRUPTED) -->
@@ -955,6 +1016,26 @@
                 }
             }
         };
+
+        // Auto-centrage fluide de l'étape active (sans scroll manuel)
+        (function initAutoScrollActiveStep() {
+            const list = document.getElementById('stepsList');
+            if (!list || typeof MutationObserver === 'undefined') return;
+            let lastActive = null;
+            const focusActive = () => {
+                const active = list.querySelector('.step-item.active');
+                if (active && active !== lastActive) {
+                    lastActive = active;
+                    active.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            };
+            new MutationObserver(focusActive).observe(list, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class']
+            });
+        })();
 
         window.addEventListener('load', runProcess);
     </script>
