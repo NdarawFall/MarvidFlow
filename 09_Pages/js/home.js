@@ -896,30 +896,30 @@
                 } catch(e) {}
             }
 
-            // CAS A : AUCUNE VIDÉO INTERROMPUE / TOUT EST TERMINÉ
+            // CAS A : AUCUNE VIDÉO EN COURS DE CRÉATION
             if (!pendingVid) {
                 if (badgeState) {
-                    badgeState.textContent = 'Toutes Terminées';
-                    badgeState.style.color = '#10b981';
-                    badgeState.style.background = 'rgba(16, 185, 129, 0.12)';
-                    badgeState.style.borderColor = 'rgba(16, 185, 129, 0.25)';
+                    badgeState.textContent = 'Inactive';
+                    badgeState.style.color = '#a1a1aa';
+                    badgeState.style.background = 'rgba(255, 255, 255, 0.06)';
+                    badgeState.style.borderColor = 'rgba(255, 255, 255, 0.12)';
                 }
                 if (labelSub) {
-                    labelSub.textContent = 'Aucune interruption détectée';
+                    labelSub.textContent = 'Aucun brouillon en attente';
                 }
 
                 container.innerHTML = `
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: rgba(16, 185, 129, 0.03); border: 1px dashed rgba(16, 185, 129, 0.25); border-radius: var(--radius-sm); color: var(--text-muted); font-size: 12px; gap: 12px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: var(--radius-sm); color: var(--text-muted); font-size: 12px; gap: 12px;">
                         <div style="display: flex; align-items: center; gap: 10px;">
-                            <div style="width: 28px; height: 28px; border-radius: 50%; background: rgba(16, 185, 129, 0.14); display: flex; align-items: center; justify-content: center; color: #10b981; flex-shrink: 0;">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width: 14px; height: 14px;"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                            <div style="width: 28px; height: 28px; border-radius: 50%; background: rgba(255, 255, 255, 0.06); display: flex; align-items: center; justify-content: center; color: #84848e; flex-shrink: 0;">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><circle cx="12" cy="12" r="9"></circle><line x1="8" y1="12" x2="16" y2="12"></line></svg>
                             </div>
                             <div>
-                                <span style="color: #ffffff; font-weight: 600; display: block; margin-bottom: 2px;">Toutes vos créations sont terminées à 100%</span>
-                                <span style="color: var(--text-muted); font-size: 11px;">Aucune vidéo en attente pour vos comptes et chaînes.</span>
+                                <span style="color: #d4d4d8; font-weight: 600; display: block; margin-bottom: 2px;">Aucune vidéo en cours de création</span>
+                                <span style="color: var(--text-muted); font-size: 11px;">Lancez une nouvelle vidéo quand vous êtes prêt.</span>
                             </div>
                         </div>
-                        <button type="button" class="btn-create-video-head" onclick="openCreateVideoView()" style="font-size: 11.5px; padding: 6px 14px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #ffffff; border-radius: 6px; cursor: pointer; transition: all 0.2s ease;">+ Nouvelle Vidéo</button>
+                        <button type="button" class="btn-create-video-head" onclick="openCreateVideoView()" style="font-size: 11.5px; padding: 6px 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); color: #f4f4f5; border-radius: 6px; cursor: pointer; transition: all 0.2s ease;">+ Nouvelle Vidéo</button>
                     </div>
                 `;
                 return;
@@ -1154,6 +1154,16 @@
 
         function openAddChannelModal() {
             document.getElementById('newChannelNameInput').value = '';
+            newChannelAvatarBase64 = null;
+            const prev = document.getElementById('newChannelAvatarPreview');
+            if (prev) {
+                prev.style.backgroundImage = '';
+                prev.classList.remove('has-image');
+                const emptyIcon = prev.querySelector('.avatar-empty-icon');
+                if (emptyIcon) emptyIcon.style.display = '';
+            }
+            const fileInput = document.getElementById('newChannelAvatarFile');
+            if (fileInput) fileInput.value = '';
             document.getElementById('newChannelPlatformInput').value = currentPlatformFilter === 'all' || currentPlatformFilter === 'standalone' ? 'YouTube' : currentPlatformFilter;
             handleNewChannelPlatformChange(document.getElementById('newChannelPlatformInput').value);
             document.getElementById('addChannelModal').classList.add('open');
@@ -1168,6 +1178,17 @@
             if (platform === 'TikTok') fmt.value = '9:16';
             else if (platform === 'Instagram') fmt.value = '1:1';
             else fmt.value = '16:9';
+
+            const iconEl = document.getElementById('newChannelPlatformIcon');
+            if (iconEl) {
+                if (platform === 'Instagram') {
+                    iconEl.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#E4405F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>`;
+                } else if (platform === 'TikTok') {
+                    iconEl.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="#ffffff"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/></svg>`;
+                } else {
+                    iconEl.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="#FF0000"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>`;
+                }
+            }
         }
 
         let newChannelAvatarBase64 = null;
@@ -1178,8 +1199,12 @@
             reader.onload = (e) => {
                 newChannelAvatarBase64 = e.target.result;
                 const prev = document.getElementById('newChannelAvatarPreview');
-                prev.innerHTML = '';
-                prev.style.backgroundImage = `url('${newChannelAvatarBase64}')`;
+                if (prev) {
+                    const emptyIcon = prev.querySelector('.avatar-empty-icon');
+                    if (emptyIcon) emptyIcon.style.display = 'none';
+                    prev.style.backgroundImage = `url('${newChannelAvatarBase64}')`;
+                    prev.classList.add('has-image');
+                }
             };
             reader.readAsDataURL(file);
         }
@@ -1450,6 +1475,16 @@
 
         function openCreateClientModal() {
             document.getElementById('newClientNameInput').value = '';
+            newClientAvatarBase64 = null;
+            const prev = document.getElementById('newClientAvatarPreview');
+            if (prev) {
+                prev.style.backgroundImage = '';
+                prev.classList.remove('has-image');
+                const emptyIcon = prev.querySelector('.avatar-empty-icon');
+                if (emptyIcon) emptyIcon.style.display = '';
+            }
+            const fileInput = document.getElementById('newClientAvatarFile');
+            if (fileInput) fileInput.value = '';
             document.getElementById('createClientModal').classList.add('open');
         }
 
@@ -1466,8 +1501,10 @@
                 newClientAvatarBase64 = e.target.result;
                 const prev = document.getElementById('newClientAvatarPreview');
                 if (prev) {
-                    prev.innerHTML = '';
+                    const emptyIcon = prev.querySelector('.avatar-empty-icon');
+                    if (emptyIcon) emptyIcon.style.display = 'none';
                     prev.style.backgroundImage = `url('${newClientAvatarBase64}')`;
+                    prev.classList.add('has-image');
                 }
             };
             reader.readAsDataURL(file);
@@ -7591,3 +7628,24 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         btn.innerHTML = '<span>🔑</span> Tester toutes les clés API';
       }
     }
+
+    // Grille rouge interactive au survol du card Studio
+    (function initStudioCardGridHover() {
+      const studioCard = document.querySelector('.hero-studio-fullwidth-btn');
+      if (!studioCard) return;
+      let rafId = 0;
+      let lastX = 0;
+      let lastY = 0;
+      studioCard.addEventListener('mousemove', (e) => {
+        const rect = studioCard.getBoundingClientRect();
+        lastX = e.clientX - rect.left;
+        lastY = e.clientY - rect.top;
+        if (!rafId) {
+          rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            studioCard.style.setProperty('--studio-mx', `${lastX.toFixed(1)}px`);
+            studioCard.style.setProperty('--studio-my', `${lastY.toFixed(1)}px`);
+          });
+        }
+      }, { passive: true });
+    })();

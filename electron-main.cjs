@@ -213,8 +213,8 @@ function createSplashWindow() {
 }
 
 function createWindow() {
-    // Chemin de l'icône de l'application (Logo tête de robot rouge et blanc)
-    const iconPath = path.join(__dirname, '01_Assets', 'Logos', 'autoframe_robot_logo.png');
+    // Chemin de l'icône officielle de l'application MarvidFlow
+    const iconPath = path.join(__dirname, 'build', 'MarvidFlow_Logo.png');
 
     mainWindow = new BrowserWindow({
         width: 1440,

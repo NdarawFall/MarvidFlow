@@ -172,27 +172,84 @@
         });
 
         // --- 5. MOTEUR DU LECTEUR TIMELINE ---
+        let _cachedScrubberWidth = 0;
+        let _cachedDurationKey = -1;
+        let _cachedDurationText = '00:00:00';
+        let _lastTimecodeText = '';
+        let _lastFrameText = '';
+        let _cachedIframeDoc = null;
+        let _cachedIframeVideos = [];
+        let _cachedIframeAudios = [];
+
+        function getScrubberWidth() {
+            if (_cachedScrubberWidth <= 0 && scrubberTrack) {
+                _cachedScrubberWidth = scrubberTrack.clientWidth || 0;
+            }
+            return _cachedScrubberWidth;
+        }
+
+        if (typeof ResizeObserver !== 'undefined' && scrubberTrack) {
+            new ResizeObserver((entries) => {
+                for (const entry of entries) {
+                    _cachedScrubberWidth = entry.contentRect.width;
+                }
+            }).observe(scrubberTrack);
+        }
+
+        function getIframeMediaNodes(doc) {
+            if (!doc) return { videos: [], audios: [] };
+            if (doc !== _cachedIframeDoc) {
+                _cachedIframeDoc = doc;
+                _cachedIframeVideos = Array.from(doc.querySelectorAll('video'));
+                _cachedIframeAudios = Array.from(doc.querySelectorAll('audio'));
+            }
+            return { videos: _cachedIframeVideos, audios: _cachedIframeAudios };
+        }
+
         function updateTimelineUI() {
             if (totalFrames <= 0 || duration <= 0) {
-                playhead.style.left = '0%';
-                timecodeDisplay.textContent = '00:00:00 / 00:00:00';
-                frameCounter.textContent = 'Frame 0 / 0';
+                playhead.style.transform = 'translate3d(0px, 0, 0)';
+                if (_lastTimecodeText !== '00:00:00 / 00:00:00') {
+                    _lastTimecodeText = '00:00:00 / 00:00:00';
+                    timecodeDisplay.textContent = _lastTimecodeText;
+                }
+                if (_lastFrameText !== 'Frame 0 / 0') {
+                    _lastFrameText = 'Frame 0 / 0';
+                    frameCounter.textContent = _lastFrameText;
+                }
                 return;
             }
             const time = currentFrame / FPS;
-            const progress = (currentFrame / totalFrames) * 100;
-            playhead.style.left = `${Math.min(100, Math.max(0, progress))}%`;
+            const progress = Math.min(1, Math.max(0, currentFrame / totalFrames));
+            const trackW = getScrubberWidth();
+            if (trackW > 0) {
+                playhead.style.transform = `translate3d(${(progress * trackW).toFixed(2)}px, 0, 0)`;
+            } else {
+                playhead.style.left = `${(progress * 100).toFixed(3)}%`;
+            }
+
+            if (_cachedDurationKey !== duration) {
+                _cachedDurationKey = duration;
+                const tMin = Math.floor(duration / 60).toString().padStart(2, '0');
+                const tSec = Math.floor(duration % 60).toString().padStart(2, '0');
+                const tCenti = Math.floor((duration % 1) * 100).toString().padStart(2, '0');
+                _cachedDurationText = `${tMin}:${tSec}:${tCenti}`;
+            }
 
             const min = Math.floor(time / 60).toString().padStart(2, '0');
             const sec = Math.floor(time % 60).toString().padStart(2, '0');
             const centi = Math.floor((time % 1) * 100).toString().padStart(2, '0');
 
-            const tMin = Math.floor(duration / 60).toString().padStart(2, '0');
-            const tSec = Math.floor(duration % 60).toString().padStart(2, '0');
-            const tCenti = Math.floor((duration % 1) * 100).toString().padStart(2, '0');
-
-                        timecodeDisplay.textContent = `${min}:${sec}:${centi} / ${tMin}:${tSec}:${tCenti}`;
-            frameCounter.textContent = `Frame ${Math.floor(currentFrame)} / ${totalFrames}`;
+            const nextTimecode = `${min}:${sec}:${centi} / ${_cachedDurationText}`;
+            if (nextTimecode !== _lastTimecodeText) {
+                _lastTimecodeText = nextTimecode;
+                timecodeDisplay.textContent = nextTimecode;
+            }
+            const nextFrame = `Frame ${Math.floor(currentFrame)} / ${totalFrames}`;
+            if (nextFrame !== _lastFrameText) {
+                _lastFrameText = nextFrame;
+                frameCounter.textContent = nextFrame;
+            }
 
             if (!isPlaying) {
                 seekVideoInIframe(time);
@@ -266,14 +323,12 @@
                     try { win.renderAt(timeInSeconds); } catch (e) {}
                 }
                 if (doc) {
-                    const videos = doc.querySelectorAll('video');
+                    const { videos, audios } = getIframeMediaNodes(doc);
                     videos.forEach(v => syncMediaVideoWindow(v, timeInSeconds, true));
-                }
-                if (typeof win.syncAudioTimeline === 'function') {
-                    try { win.syncAudioTimeline(timeInSeconds, true); } catch (e) {}
-                } else if (doc) {
-                    const audios = doc.querySelectorAll('audio');
-                    audios.forEach(a => {
+                    if (typeof win.syncAudioTimeline === 'function') {
+                        try { win.syncAudioTimeline(timeInSeconds, true); } catch (e) {}
+                    } else {
+                        audios.forEach(a => {
                         try {
                             const aStart = parseFloat(a.dataset.start || '0') || 0;
                             const aEnd = parseFloat(a.dataset.end || (duration || 9999).toString()) || 9999;
@@ -299,7 +354,8 @@
                                 if (!a.paused) a.pause();
                             }
                         } catch (e) {}
-                    });
+                        });
+                    }
                 }
             } catch (e) {}
         }
@@ -478,15 +534,14 @@
                 }
 
                 if (doc) {
+                    const { videos, audios } = getIframeMediaNodes(doc);
                     // 2. Synchronisation précise des vidéos HTML5 (décodage actif uniquement dans la fenêtre temporelle)
-                    const videos = doc.querySelectorAll('video');
                     videos.forEach(v => syncMediaVideoWindow(v, timeInSeconds, isPlaying));
 
                     // 3. Synchronisation audio
                     if (typeof win.syncAudioTimeline === 'function') {
                         try { win.syncAudioTimeline(timeInSeconds, isPlaying); } catch (e) {}
                     } else {
-                        const audios = doc.querySelectorAll('audio');
                         audios.forEach(a => {
                             try {
                                 a.autoplay = false;
@@ -736,30 +791,50 @@
 
         // Scrubber
         let isScrubbing = false;
+        let _scrubRect = null;
+        let _pendingScrubEvent = null;
+        let _scrubRafId = 0;
+
         function handleScrub(e) {
-            const rect = scrubberTrack.getBoundingClientRect();
+            if (totalFrames <= 0) return;
+            const rect = _scrubRect || scrubberTrack.getBoundingClientRect();
             const posX = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-            const progress = posX / rect.width;
+            const progress = rect.width > 0 ? posX / rect.width : 0;
             currentFrame = Math.round(progress * totalFrames);
             updateTimelineUI();
         }
 
         scrubberTrack.addEventListener('mousedown', (e) => {
             isScrubbing = true;
+            _scrubRect = scrubberTrack.getBoundingClientRect();
+            _cachedScrubberWidth = _scrubRect.width;
             pausePlayback();
             handleScrub(e);
         });
 
         window.addEventListener('mousemove', (e) => {
-            if (isScrubbing) {
-                if (isPlaying) pausePlayback();
-                handleScrub(e);
+            if (!isScrubbing) return;
+            if (isPlaying) pausePlayback();
+            _pendingScrubEvent = e;
+            if (!_scrubRafId) {
+                _scrubRafId = requestAnimationFrame(() => {
+                    _scrubRafId = 0;
+                    if (_pendingScrubEvent && isScrubbing) {
+                        handleScrub(_pendingScrubEvent);
+                    }
+                });
             }
         });
 
         window.addEventListener('mouseup', () => {
             if (isScrubbing) {
                 isScrubbing = false;
+                _scrubRect = null;
+                _pendingScrubEvent = null;
+                if (_scrubRafId) {
+                    cancelAnimationFrame(_scrubRafId);
+                    _scrubRafId = 0;
+                }
                 freezeIframe(currentFrame / FPS);
             }
         });

@@ -879,7 +879,8 @@
             width: 2px;
             background: #ffffff;
             box-shadow: 0 0 8px #ffffff, 0 0 16px rgba(255, 255, 255, 0.6);
-            left: 0%;
+            left: 0;
+            will-change: transform;
             pointer-events: none;
             z-index: 50;
         }

@@ -86,17 +86,27 @@
     "win": {
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
       ],
-      "icon": "01_Assets/Logos/autoframe_robot_logo.png",
-      "artifactName": "MarvidFlow-${version}-win64.${ext}"
+      "icon": "build/MarvidFlow_Logo.png",
+      "artifactName": "MarvidFlow-Setup-${version}-win64.${ext}"
     },
-    "portable": {
-      "artifactName": "MarvidFlow-${version}-win64.exe"
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MarvidFlow",
+      "language": "1036",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh"
     }
   },
   "repository": {
