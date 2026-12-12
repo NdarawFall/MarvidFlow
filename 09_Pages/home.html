@@ -101,6 +101,7 @@
                 </svg>
             </button>
             <a href="#dashboard" class="brand-badge" title="MarvidFlow Logiciel Pro">
+                <img src="../build/MarvidFlow_Logo.png" alt="MarvidFlow" style="width: 26px; height: 26px; object-fit: contain; flex-shrink: 0;">
                 <span class="brand-name">MarvidFlow</span>
                 <span class="brand-version">V1.0</span>
             </a>
@@ -152,7 +153,7 @@
 
                         <a href="#reseaux" class="sidebar-nav-item" data-view="reseaux" onclick="navigateView('reseaux', event)" title="Mes Réseaux">
                             <div class="sidebar-item-left">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
                                 <span>Mes Réseaux</span>
                             </div>
                             <span class="sidebar-counter" id="navCounterReseaux">0</span>
@@ -160,7 +161,7 @@
 
                         <a href="#clients" class="sidebar-nav-item" data-view="clients" onclick="navigateView('clients', event)" title="Montage Clients">
                             <div class="sidebar-item-left">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
                                 <span>Montage Clients</span>
                             </div>
                             <span class="sidebar-counter" id="navCounterClients">0</span>
@@ -226,7 +227,7 @@
                 <a href="studio.html" class="hero-studio-fullwidth-btn">
                     <div class="studio-btn-left">
                         <div class="studio-icon-glow">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line></svg>
+                            <img src="../build/MarvidFlow_Logo.png" alt="MarvidFlow" style="width: 44px; height: 44px; object-fit: contain;">
                         </div>
                         <div class="studio-title-wrap">
                             <div class="studio-title-main">
@@ -558,6 +559,19 @@
 
                     
 
+                    <!-- BOUTONS DE BASCULE : CRÉER UNE VIDÉO VS VIDÉOS DU CLIENT -->
+                    <div class="client-workspace-tabs" id="clientWorkspaceTabs">
+                        <button type="button" class="client-tab-btn active" id="btnClientTabCreate" onclick="setClientWorkspaceTab('create')">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                            <span>Créer une Vidéo</span>
+                        </button>
+                        <button type="button" class="client-tab-btn" id="btnClientTabVideos" onclick="setClientWorkspaceTab('videos')">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line></svg>
+                            <span>Vidéos du Client</span>
+                            <span class="client-tab-count" id="clientVideosTabCount">0</span>
+                        </button>
+                    </div>
+
                     <!-- BLOC PROMPT (FORMAT 16:9 EN 1ER ET SÉLECTIONNÉ PAR DÉFAUT, 9:16 EN 2E, 1:1 EN 3E) -->
                     <div class="client-prompt-block" id="clientPromptContainer">
                         <div class="client-prompt-header">
@@ -612,6 +626,20 @@
                                 <svg viewBox="0 0 24 24" fill="currentColor" style="width: 14px; height: 14px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                                 <span>Générer la Vidéo pour ce Client</span>
                             </button>
+                        </div>
+                    </div>
+
+                    <!-- BLOC LISTE DES VIDÉOS DU CLIENT SÉLECTIONNÉ -->
+                    <div class="client-videos-list-block" id="clientVideosListContainer" style="display: none;">
+                        <div class="client-videos-list-header">
+                            <div class="prompt-title-wrap">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line></svg>
+                                <h4>Vidéos de <span id="clientVideosListOwnerName">ce client</span></h4>
+                            </div>
+                            <span class="dashboard-count-badge" id="clientVideosListCount">0 vidéo</span>
+                        </div>
+                        <div class="projects-grid" id="clientVideosGrid">
+                            <!-- Cards générées dynamiquement -->
                         </div>
                     </div>
 

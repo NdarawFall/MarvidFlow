@@ -585,19 +585,18 @@
         }
 
         .hero-studio-fullwidth-btn:hover {
-            border-color: rgba(239, 68, 68, 0.45);
-            background: linear-gradient(135deg, #161013 0%, #0a080a 100%);
+            border-color: #ffffff;
+            background: linear-gradient(135deg, #101014 0%, #08080a 100%);
             transform: translateY(-2px);
-            box-shadow: 0 12px 32px rgba(239, 68, 68, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.2);
         }
 
         .hero-studio-fullwidth-btn:hover::before {
-            opacity: 0.55;
-            animation: studioGridDrift 2.6s linear infinite;
+            display: none;
         }
 
         .hero-studio-fullwidth-btn:hover::after {
-            opacity: 1;
+            display: none;
         }
 
         @keyframes studioGridDrift {
@@ -1024,6 +1023,20 @@
             flex-direction: column;
             gap: 10px;
             box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+            transition: opacity 0.25s ease, border-color 0.25s ease;
+        }
+
+        /* État inactif : opacité réduite pour le différencier visuellement du reste */
+        .reseaux-latest-card.is-inactive {
+            opacity: 0.55;
+            background: rgba(255, 255, 255, 0.015);
+            border: 1px dashed rgba(255, 255, 255, 0.1);
+            box-shadow: none;
+        }
+
+        .reseaux-latest-card.is-inactive:hover {
+            opacity: 0.85;
+            border-color: rgba(255, 255, 255, 0.2);
         }
 
         .latest-channel-video-row {
@@ -1660,6 +1673,86 @@
             display: flex;
             align-items: center;
             gap: 8px;
+        }
+
+        /* TABS WORKSPACE CLIENT (CRÉER UNE VIDÉO VS VIDÉOS DU CLIENT) */
+        .client-workspace-tabs {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .client-tab-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 16px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 600;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .client-tab-btn svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+        }
+
+        .client-tab-btn:hover {
+            background: var(--bg-hover);
+            border-color: var(--border-strong);
+            color: #ffffff;
+        }
+
+        .client-tab-btn.active {
+            background: #ffffff;
+            color: #000000;
+            border-color: #ffffff;
+            font-weight: 700;
+        }
+
+        .client-tab-count {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 6px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            background: rgba(255, 255, 255, 0.12);
+            color: inherit;
+        }
+
+        .client-tab-btn.active .client-tab-count {
+            background: rgba(0, 0, 0, 0.12);
+            color: #000000;
+        }
+
+        .client-videos-list-block {
+            background: #000000;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .client-videos-list-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
         }
 
         /* PROMPT DE MONTAGE IA (STYLE NOIR & BLANC CREATE_VIDEO.HTML) */
@@ -6200,14 +6293,16 @@
             align-items: center;
             justify-content: center;
             cursor: pointer;
-            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
             position: relative;
+            opacity: 1;
         }
 
         .filter-circle-btn:hover {
             background: rgba(255, 255, 255, 0.12);
             border-color: rgba(255, 255, 255, 0.4);
             transform: translateY(-2px);
+            opacity: 1;
         }
 
         .filter-circle-btn.active {
@@ -6215,6 +6310,18 @@
             border-color: #ffffff;
             box-shadow: 0 0 14px rgba(255, 255, 255, 0.35);
             transform: scale(1.08);
+            opacity: 1 !important;
+        }
+
+        /* Quand au moins un filtre est actif dans le conteneur, les filtres inactifs s'éteignent */
+        .dashboard-circle-filters-wrap.has-active-filter .filter-circle-btn:not(.active),
+        .dashboard-circle-filters-wrap.has-active-filter .filter-all-btn:not(.active) {
+            opacity: 0.35;
+        }
+
+        .dashboard-circle-filters-wrap.has-active-filter .filter-circle-btn:not(.active):hover,
+        .dashboard-circle-filters-wrap.has-active-filter .filter-all-btn:not(.active):hover {
+            opacity: 0.75;
         }
 
         .filter-circle-btn-blue {

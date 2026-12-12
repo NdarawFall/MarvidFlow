@@ -7,12 +7,13 @@
     "colorPrimary": "#ffffff",
     "colorSecondary": "#dc2626",
     "fontPrimary": "Montserrat",
-    "fontSecondary": "Inter",
+    "fontSecondary": "Cascadia Mono",
     "fontAccent": "Caveat",
     "description": "",
     "avatar": "01_Assets/Images/channels/avatar_ch_1793911244535.png",
     "videos": [],
-    "videoCount": 0
+    "videoCount": 0,
+    "fonts": "Montserrat, Cascadia Mono, Caveat"
   },
   {
     "id": "ch_1794092386560",

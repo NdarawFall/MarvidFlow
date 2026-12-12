@@ -559,6 +559,9 @@
             activeCircleCategory = null;
             activeSubFilterId = null;
             
+            const filtersWrap = document.querySelector('.dashboard-circle-filters-wrap');
+            if (filtersWrap) filtersWrap.classList.remove('has-active-filter');
+
             document.querySelectorAll('.filter-circle-btn').forEach(b => b.classList.remove('active'));
             const btnAll = document.getElementById('btnFilterAllVideos');
             if (btnAll) btnAll.classList.add('active');
@@ -587,6 +590,9 @@
 
             const circleBtn = document.getElementById('circleBtn' + category);
             if (circleBtn) circleBtn.classList.add('active');
+
+            const filtersWrap = document.querySelector('.dashboard-circle-filters-wrap');
+            if (filtersWrap) filtersWrap.classList.add('has-active-filter');
 
             renderDashboardSubFilterBar(category);
             renderDashboardProjects();
@@ -730,9 +736,11 @@
                 
                 localStorage.setItem(VIDEO_LAST_OPENED_STORAGE_KEY, JSON.stringify(stored));
 
-                // Si sur le dashboard, rafraîchir l'affichage pour mettre à jour la date et l'heure immédiatement
+                // Si sur le dashboard ou sur la liste vidéos d'un client, rafraîchir l'affichage pour mettre à jour la date et l'heure immédiatement
                 if (currentView === 'dashboard') {
                     renderDashboardProjects();
+                } else if (currentView === 'clients' && activeClient) {
+                    renderClientVideosGrid();
                 }
             } catch (e) {
                 console.warn('Erreur recordVideoOpened:', e);
@@ -854,6 +862,7 @@
             const container = document.getElementById('reseauxLatestVideoContainer');
             if (!container) return;
 
+            const cardEl = document.getElementById('reseauxPendingCard');
             const badgeState = document.getElementById('badgePendingState');
             const labelSub = document.getElementById('labelPendingSub');
 
@@ -898,6 +907,9 @@
 
             // CAS A : AUCUNE VIDÉO EN COURS DE CRÉATION
             if (!pendingVid) {
+                if (cardEl) {
+                    cardEl.classList.add('is-inactive');
+                }
                 if (badgeState) {
                     badgeState.textContent = 'Inactive';
                     badgeState.style.color = '#a1a1aa';
@@ -926,6 +938,9 @@
             }
 
             // CAS B : UNE VIDÉO EST INTERROMPUE OU NON TERMINÉE (AFFICHAGE ET REPRISE DIRECTE)
+            if (cardEl) {
+                cardEl.classList.remove('is-inactive');
+            }
             const v = pendingVid;
             const channel = channelsCache.find(c => c.id === v.channelId || (v.channelName && c.name === v.channelName));
             const channelName = channel ? channel.name : (v.channelName || (v.platform ? `Chaîne ${v.platform}` : 'Chaîne dédiée'));
@@ -1336,8 +1351,68 @@
             }
         }
 
+        let activeClientWorkspaceTab = 'create';
+
+        function setClientWorkspaceTab(tab) {
+            activeClientWorkspaceTab = (tab === 'videos') ? 'videos' : 'create';
+            const btnCreate = document.getElementById('btnClientTabCreate');
+            const btnVideos = document.getElementById('btnClientTabVideos');
+            const promptContainer = document.getElementById('clientPromptContainer');
+            const videosContainer = document.getElementById('clientVideosListContainer');
+
+            if (btnCreate) btnCreate.classList.toggle('active', activeClientWorkspaceTab === 'create');
+            if (btnVideos) btnVideos.classList.toggle('active', activeClientWorkspaceTab === 'videos');
+            if (promptContainer) promptContainer.style.display = activeClientWorkspaceTab === 'create' ? 'flex' : 'none';
+            if (videosContainer) videosContainer.style.display = activeClientWorkspaceTab === 'videos' ? 'flex' : 'none';
+
+            if (activeClientWorkspaceTab === 'videos') {
+                renderClientVideosGrid();
+            }
+        }
+
+        function renderClientVideosGrid() {
+            const grid = document.getElementById('clientVideosGrid');
+            const countTabEl = document.getElementById('clientVideosTabCount');
+            const countListEl = document.getElementById('clientVideosListCount');
+            const ownerNameEl = document.getElementById('clientVideosListOwnerName');
+
+            if (!activeClient) {
+                if (countTabEl) countTabEl.textContent = '0';
+                if (countListEl) countListEl.textContent = '0 vidéo';
+                if (grid) grid.innerHTML = '';
+                return;
+            }
+
+            const clientVideos = allVideosList
+                .filter(v => v.client === activeClient.name)
+                .sort((a, b) => getVideoLastOpenedTimestamp(b) - getVideoLastOpenedTimestamp(a));
+
+            if (countTabEl) countTabEl.textContent = clientVideos.length;
+            if (countListEl) countListEl.textContent = `${clientVideos.length} vidéo${clientVideos.length > 1 ? 's' : ''}`;
+            if (ownerNameEl) ownerNameEl.textContent = activeClient.name;
+
+            if (!grid) return;
+
+            if (clientVideos.length === 0) {
+                grid.innerHTML = `
+                    <div style="grid-column: 1 / -1; padding: 36px 20px; text-align: center; color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 12px;">
+                        <span>Aucune vidéo trouvée pour ce client.</span>
+                        <button type="button" class="btn-card-action" onclick="setClientWorkspaceTab('create')">
+                            <span>Créer une Vidéo</span>
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            grid.innerHTML = clientVideos.map(v => renderVideoCardHtml(v)).join('');
+        }
+
         function renderActiveClientWorkspace() {
             if (!activeClient) return;
+
+            setClientWorkspaceTab(activeClientWorkspaceTab);
+            renderClientVideosGrid();
 
             document.getElementById('activeClientName').textContent = activeClient.name;
             document.getElementById('activeClientFolderPath').textContent = `Clients/${activeClient.name}/`;
