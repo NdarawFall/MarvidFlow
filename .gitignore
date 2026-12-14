@@ -3,6 +3,8 @@
 # ==============================================================================
 Docs/DOCUMENTATION_CREATION_VIDEO.md
 DOCUMENTATION_CREATION_VIDEO.md
+SECURITY_REVIEW_PRIVATE.md
+.agents/rules/06-security-and-packaging-audit.md
 
 # ==============================================================================
 # SECRETS & CONFIGURATION LOCALE (NE JAMAIS COMMITER SUR GITHUB)
@@ -63,6 +65,7 @@ Clients/**
 !01_Assets/**/.gitkeep
 !01_Assets/Logos/autoframe_robot_logo*
 !01_Assets/Icones/autoframe_robot_logo*
+!01_Assets/Images/marvid-help.png
 
 # ==============================================================================
 # CHAÎNES UTILISATEUR & DONNÉES LOCALES

@@ -194,25 +194,57 @@ global.triggerElectronInstallUpdate = () => {
 };
 
 function createSplashWindow() {
+    const iconPath = path.join(__dirname, 'build', 'MarvidFlow_Logo.png');
     splashWindow = new BrowserWindow({
-        width: 520,
-        height: 340,
+        width: 580,
+        height: 350,
         frame: false,
         transparent: true,
         resizable: false,
         alwaysOnTop: true,
         center: true,
         skipTaskbar: true,
+        show: false,
+        icon: fs.existsSync(iconPath) ? iconPath : undefined,
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true
+        }
+    });
+    splashWindow.once('ready-to-show', () => {
+        if (splashWindow && !splashWindow.isDestroyed()) {
+            splashWindow.show();
         }
     });
     splashWindow.loadFile(path.join(__dirname, '09_Pages', 'splash.html'));
     splashWindow.on('closed', () => { splashWindow = null; });
 }
 
-function createWindow() {
+function waitForLocalServer(port, maxWaitMs = 5000) {
+    const http = require('http');
+    const startedAt = Date.now();
+    return new Promise((resolve) => {
+        const probe = () => {
+            const req = http.get(`http://127.0.0.1:${port}/api/app/update-status`, (res) => {
+                res.resume();
+                resolve(true);
+            });
+            req.on('error', () => {
+                if (Date.now() - startedAt >= maxWaitMs) {
+                    resolve(false);
+                } else {
+                    setTimeout(probe, 100);
+                }
+            });
+            req.setTimeout(500, () => {
+                req.destroy();
+            });
+        };
+        probe();
+    });
+}
+
+async function createWindow() {
     // Chemin de l'icône officielle de l'application MarvidFlow
     const iconPath = path.join(__dirname, 'build', 'MarvidFlow_Logo.png');
 
@@ -233,6 +265,7 @@ function createWindow() {
     });
 
     const activePort = process.env.ACTIVE_STUDIO_PORT || process.env.PORT || '3000';
+    await waitForLocalServer(activePort, 5000);
     const startUrl = `http://localhost:${activePort}/09_Pages/home.html`;
     mainWindow.loadURL(startUrl);
 

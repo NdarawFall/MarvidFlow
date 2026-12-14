@@ -1909,7 +1909,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             // Restauration du moteur IA préféré
             const savedAi = localStorage.getItem('vibeeditor_preferred_ai');
             if (savedAi && document.getElementById('selectAiEngine')) {
-                document.getElementById('selectAiEngine').value = savedAi;
+                const selEngine = document.getElementById('selectAiEngine');
+                const isValidAi = Array.from(selEngine.options).some(o => o.value === savedAi);
+                selEngine.value = isValidAi ? savedAi : 'kombo';
             }
             // Affichage des cartes de style avec Sans Template ("Libre") sélectionné par défaut
             renderStyleCards(DEFAULT_STYLES);
@@ -2102,15 +2104,10 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const btnRoadmap = document.getElementById('btnRoadmapTrigger');
             const btnRoadmapText = document.getElementById('btnRoadmapText');
             const btnRoadmapBadge = document.getElementById('btnRoadmapBadge');
-            const btnRoadmapIcon = document.getElementById('btnRoadmapIcon');
 
             if (btnRoadmap) {
                 btnRoadmap.disabled = true;
                 btnRoadmap.style.cursor = 'wait';
-                btnRoadmap.style.background = '#1e293b';
-                btnRoadmap.style.color = '#93c5fd';
-                btnRoadmap.style.border = '1.5px solid rgba(59, 130, 246, 0.7)';
-                if (btnRoadmapIcon) btnRoadmapIcon.textContent = '🧠';
                 if (btnRoadmapText) btnRoadmapText.textContent = "Réflexion IA en cours... Conception du scénario et découpage...";
                 if (btnRoadmapBadge) btnRoadmapBadge.style.display = 'none';
             }
@@ -2249,16 +2246,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     throw new Error(result.error || 'Erreur lors de la génération de la feuille de route.');
                 }
 
-                // Activer le bouton large de feuille de route avec mise en valeur visuelle
+                // Activer le bouton large « Valider le storyboard » (aurora animée via CSS)
                 if (btnRoadmap) {
                     btnRoadmap.disabled = false;
                     btnRoadmap.style.cursor = 'pointer';
-                    btnRoadmap.style.background = 'linear-gradient(135deg, rgba(37, 99, 235, 0.25), rgba(16, 185, 129, 0.2))';
-                    btnRoadmap.style.border = '1px solid rgba(59, 130, 246, 0.5)';
-                    btnRoadmap.style.color = '#ffffff';
-                    btnRoadmap.style.boxShadow = '0 0 25px rgba(37, 99, 235, 0.4)';
-                    if (btnRoadmapIcon) btnRoadmapIcon.textContent = '📄';
-                    if (btnRoadmapText) btnRoadmapText.textContent = 'Voir / Valider la Feuille de Route de Production';
+                    if (btnRoadmapText) btnRoadmapText.textContent = 'Valider le storyboard';
                     if (btnRoadmapBadge) {
                         btnRoadmapBadge.style.display = 'inline-block';
                         btnRoadmapBadge.textContent = 'Prête';
@@ -2280,7 +2272,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Créer la vidéo</span>`;
                 if (btnRoadmap) {
                     btnRoadmap.disabled = true;
-                    if (btnRoadmapText) btnRoadmapText.textContent = "Feuille de Route (Erreur lors de la génération)";
+                    if (btnRoadmapText) btnRoadmapText.textContent = "Valider le storyboard (Erreur lors de la génération)";
                 }
             }
         }

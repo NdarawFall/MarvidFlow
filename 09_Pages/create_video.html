@@ -90,7 +90,7 @@
                     <span>1. Prompt Général</span>
                 </span>
                 <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                    <!-- SÉLECTEUR DU MOTEUR IA (Kombo Automatique, Gemini, Claude Code, Antigravity) -->
+                    <!-- SÉLECTEUR DU MOTEUR IA (Kombo Automatique, Gemini) -->
                     <div
                         style="display: flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.05); padding: 3px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12);">
                         <svg class="icon" viewBox="0 0 24 24" style="width: 13px; height: 13px; color: #3b82f6;">
@@ -107,10 +107,6 @@
                             <option value="kombo" style="background:#14161b; color:#ffffff;" selected>⚡ Kombo IA
                                 (Automatique)</option>
                             <option value="gemini" style="background:#14161b; color:#ffffff;">Google Gemini</option>
-                            <option value="claude_cli" style="background:#14161b; color:#ffffff;">Claude Code CLI
-                            </option>
-                            <option value="agy_cli" style="background:#14161b; color:#ffffff;">Antigravity CLI (agy)
-                            </option>
                         </select>
                     </div>
 
@@ -1235,8 +1231,7 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
 
         <!-- ACTION BAR ÉPURÉE SANS TEXTE PERTURBANT -->
         <div class="action-bar"
-            style="display: flex; align-items: center; justify-content: flex-end; gap: 12px; background: #0c0e14; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 14px 20px;">
-            <a href="studio.html" class="btn-cancel">Annuler</a>
+            style="display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 0;">
             <button class="btn-generate" id="btnSubmitGenerate" onclick="submitVideoCreation()" disabled>
                 <svg class="icon" viewBox="0 0 24 24">
                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
@@ -1248,9 +1243,8 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
         <!-- BOUTON LARGE FEUILLE DE ROUTE IA (RÈGLE FEUILLE DE ROUTE UNIQUE DANS 09_Pages) -->
         <div style="margin-top: 14px; margin-bottom: 24px; width: 100%;">
             <button type="button" id="btnRoadmapTrigger" class="btn-roadmap-wide" onclick="window.openRoadmapModal && window.openRoadmapModal()" disabled
-                style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 16px 24px; border-radius: 12px; font-weight: 700; font-size: 15px; cursor: not-allowed; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1); border: 1.5px solid rgba(255, 255, 255, 0.2); background: #161a26; color: #cbd5e1; box-shadow: 0 4px 18px rgba(0,0,0,0.4);">
-                <span id="btnRoadmapIcon" style="font-size: 20px;">📋</span>
-                <span id="btnRoadmapText">Feuille de Route de Production IA (En attente du clic « Créer la vidéo »)</span>
+                style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 22px 28px; border-radius: 14px; font-weight: 700; font-size: 17px; letter-spacing: 0.2px; cursor: not-allowed; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);">
+                <span id="btnRoadmapText">Valider le storyboard</span>
                 <span id="btnRoadmapBadge" style="display: none; background: #10b981; color: #ffffff; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 6px; letter-spacing: 0.5px; text-transform: uppercase;">Prête</span>
             </button>
         </div>
@@ -1305,51 +1299,53 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
     </div>
 
     <!-- GRAND MODAL FEUILLE DE ROUTE DE PRODUCTION IA (RÈGLE FEUILLE DE ROUTE UNIQUE) -->
-    <div class="script-modal-overlay" id="roadmapModalOverlay" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(8px); z-index: 9999; align-items: center; justify-content: center;" onclick="handleRoadmapOverlayClick(event)">
-        <div class="script-modal-dialog" style="max-width: 980px; width: 92vw; background: #0c0e14; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 16px; box-shadow: 0 25px 60px rgba(0,0,0,0.8); display: flex; flex-direction: column; max-height: 88vh; overflow: hidden;">
-            <div class="script-modal-header" style="padding: 20px 24px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); display: flex; align-items: center; justify-content: space-between;">
+    <div class="script-modal-overlay" id="roadmapModalOverlay" onclick="handleRoadmapOverlayClick(event)">
+        <div class="script-modal-dialog roadmap-modal-dialog" style="max-width: 980px; width: 92vw; max-height: 88vh;">
+            <div class="script-modal-header">
                 <div style="display: flex; align-items: center; gap: 14px;">
-                    <div style="width: 44px; height: 44px; border-radius: 10px; background: rgba(59, 130, 246, 0.15); color: #3b82f6; display: flex; align-items: center; justify-content: center; font-size: 22px;">
-                        📋
+                    <div class="roadmap-modal-icon">
+                        <svg class="icon" viewBox="0 0 24 24" style="width: 20px; height: 20px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
                     </div>
                     <div>
-                        <h2 style="font-size: 18px; font-weight: 800; color: #ffffff; margin: 0;">Feuille de Route de Production IA (Roadmap)</h2>
-                        <p style="font-size: 13px; color: #94a3b8; margin: 4px 0 0 0;">Vérifiez, éditez et validez le découpage, les prompts d'images fond vert et les B-rolls avant la mise en production.</p>
+                        <h2 class="script-modal-title" style="font-size: 17px;">Valider le storyboard</h2>
+                        <p class="script-modal-subtitle">Relisez et ajustez le découpage, les prompts d'images et les B-rolls avant de lancer la production.</p>
                     </div>
                 </div>
-                <button type="button" onclick="closeRoadmapModal()" style="background: transparent; border: none; color: #94a3b8; font-size: 20px; cursor: pointer; padding: 6px 10px; border-radius: 8px;">✕</button>
+                <button type="button" class="script-modal-close" onclick="closeRoadmapModal()">✕</button>
             </div>
 
-            <div style="padding: 14px 24px; background: rgba(59, 130, 246, 0.05); border-bottom: 1px solid rgba(59, 130, 246, 0.15); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-                <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #93c5fd; flex-wrap: wrap;">
-                    <span>📁 Fichier unique :</span>
-                    <strong style="color: #ffffff; font-family: monospace; background: rgba(255,255,255,0.08); padding: 2px 6px; border-radius: 4px;">feuille_de_route.md</strong>
-                    <span style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">⚡ 100% Généré en direct par Google Gemini 3.5 Flash Lite</span>
+            <div class="roadmap-modal-meta">
+                <div class="roadmap-modal-meta-left">
+                    <span class="roadmap-file-chip">
+                        <svg class="icon" viewBox="0 0 24 24" style="width: 12px; height: 12px;"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>
+                        <span>feuille_de_route.md</span>
+                    </span>
+                    <span class="roadmap-generator-chip">⚡ Généré par Gemini 3.5 Flash Lite</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
-                    <button type="button" onclick="copyRoadmapContent()" style="background: rgba(255,255,255,0.08); color: #ffffff; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                        <span>📋 Copier le contenu</span>
+                    <button type="button" class="roadmap-tool-btn" onclick="copyRoadmapContent()">
+                        <span>Copier</span>
                     </button>
-                    <button type="button" onclick="saveCurrentRoadmapChanges()" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                        <span>💾 Enregistrer les modifs</span>
+                    <button type="button" class="roadmap-tool-btn" onclick="saveCurrentRoadmapChanges()">
+                        <span>Enregistrer les modifications</span>
                     </button>
                 </div>
             </div>
 
-            <div style="padding: 20px 24px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;">
-                <textarea id="roadmapEditorTextarea" style="width: 100%; height: 380px; min-height: 280px; background: #07090e; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 10px; color: #e2e8f0; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 13px; line-height: 1.6; padding: 16px; resize: vertical; outline: none;"></textarea>
-                <div style="font-size: 12px; color: #64748b; display: flex; align-items: center; justify-content: space-between;">
-                    <span>💡 Astuce : Vous pouvez modifier les textes, les prompts d'illustrations ou les timecodes directement ci-dessus.</span>
-                    <span id="roadmapStatusIndicator" style="color: #10b981; font-weight: 600;"></span>
+            <div class="roadmap-modal-body">
+                <textarea id="roadmapEditorTextarea" class="roadmap-editor"></textarea>
+                <div class="roadmap-editor-footer">
+                    <span>Astuce : modifiez les textes, les prompts d'illustration ou les timecodes directement ci-dessus.</span>
+                    <span id="roadmapStatusIndicator" class="roadmap-status"></span>
                 </div>
             </div>
 
-            <div class="script-modal-footer" style="padding: 16px 24px; border-top: 1px solid rgba(255, 255, 255, 0.1); background: #080a0f; display: flex; align-items: center; justify-content: space-between;">
-                <button type="button" onclick="closeRoadmapModal()" style="background: transparent; color: #94a3b8; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 10px 18px; font-weight: 600; font-size: 13px; cursor: pointer;">
+            <div class="script-modal-footer">
+                <button type="button" class="btn-script-modal btn-secondary" onclick="closeRoadmapModal()">
                     Fermer sans lancer
                 </button>
-                <button type="button" id="btnConfirmAndLaunchProduction" onclick="confirmRoadmapAndLaunchProduction()" style="background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #ffffff; border: none; border-radius: 8px; padding: 12px 24px; font-weight: 800; font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);">
-                    <span>Valider et Lancer la Production 🚀</span>
+                <button type="button" id="btnConfirmAndLaunchProduction" class="btn-script-modal btn-roadmap-confirm" onclick="confirmRoadmapAndLaunchProduction()">
+                    <span>Valider et lancer la production</span>
                 </button>
             </div>
         </div>

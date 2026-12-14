@@ -6,143 +6,231 @@
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         html, body {
-            width: 520px;
-            height: 340px;
+            width: 580px;
+            height: 350px;
             overflow: hidden;
             background: transparent;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            color: #ffffff;
             user-select: none;
         }
-        .card {
+
+        .splash-card {
             position: relative;
-            width: 520px;
-            height: 340px;
-            border-radius: 24px;
-            background: linear-gradient(145deg, #0b0d14 0%, #050507 65%, #090c14 100%);
-            border: 1px solid rgba(255, 255, 255, 0.14);
+            width: 580px;
+            height: 350px;
+            border-radius: 20px;
+            overflow: hidden;
+            background: #050507;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 28px 80px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.12);
             display: flex;
             flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            overflow: hidden;
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+            justify-content: space-between;
+            animation: cardReveal 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
-        /* Halos Rouge & Bleu */
-        .glow-red {
+
+        @keyframes cardReveal {
+            from { opacity: 0; transform: scale(0.97); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        .splash-artwork {
             position: absolute;
-            width: 340px;
-            height: 340px;
-            top: -150px;
-            left: -110px;
-            background: radial-gradient(circle, rgba(239, 68, 68, 0.38) 0%, transparent 70%);
-            pointer-events: none;
-        }
-        .glow-blue {
-            position: absolute;
-            width: 360px;
-            height: 360px;
-            bottom: -160px;
-            right: -110px;
-            background: radial-gradient(circle, rgba(37, 99, 235, 0.44) 0%, transparent 70%);
-            pointer-events: none;
-        }
-        .logo-ring {
-            position: relative;
-            width: 84px;
-            height: 84px;
-            border-radius: 22px;
-            padding: 3px;
-            background: linear-gradient(135deg, #ef4444 0%, #ffffff 50%, #2563eb 100%);
-            box-shadow: 0 0 36px rgba(37, 99, 235, 0.35), 0 0 24px rgba(239, 68, 68, 0.25);
-            margin-bottom: 20px;
-        }
-        .logo-inner {
+            inset: 0;
             width: 100%;
             height: 100%;
-            border-radius: 19px;
-            background: #07080c;
+            object-fit: cover;
+            object-position: center 42%;
+            filter: contrast(1.06) brightness(0.86);
+            animation: artworkDrift 8s ease-out forwards;
+            z-index: 0;
+        }
+
+        @keyframes artworkDrift {
+            from { transform: scale(1.06); }
+            to { transform: scale(1); }
+        }
+
+        .splash-scrim {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(
+                180deg,
+                rgba(5, 5, 7, 0.78) 0%,
+                rgba(5, 5, 7, 0.22) 38%,
+                rgba(5, 5, 7, 0.48) 65%,
+                rgba(5, 5, 7, 0.94) 100%
+            );
+            z-index: 1;
+        }
+
+        .splash-top {
+            position: relative;
+            z-index: 2;
+            padding: 24px 28px 16px;
             display: flex;
             align-items: center;
-            justify-content: center;
-            overflow: hidden;
+            justify-content: space-between;
         }
-        .logo-inner img {
-            width: 68px;
-            height: 68px;
-            object-fit: cover;
-            border-radius: 14px;
+
+        .brand-lockup {
+            display: flex;
+            align-items: center;
+            gap: 13px;
         }
-        .brand {
-            font-size: 30px;
+
+        .brand-logo {
+            width: 44px;
+            height: 44px;
+            object-fit: contain;
+            filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.75));
+        }
+
+        .brand-titles {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .brand-name {
+            font-size: 20px;
             font-weight: 800;
             letter-spacing: -0.03em;
             color: #ffffff;
+            text-shadow: 0 2px 14px rgba(0, 0, 0, 0.6);
+        }
+
+        .brand-tagline {
+            font-size: 11px;
+            font-weight: 500;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.68);
+        }
+
+        .version-pill {
+            font-size: 11px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.8);
+            background: rgba(0, 0, 0, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            backdrop-filter: blur(10px);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
+        .splash-bottom {
+            position: relative;
+            z-index: 2;
+            padding: 22px 28px 22px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .status-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.85);
+            font-weight: 500;
+        }
+
+        .status-left {
             display: flex;
             align-items: center;
             gap: 8px;
         }
-        .brand span {
-            background: linear-gradient(90deg, #ef4444 0%, #3b82f6 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+
+        .dot-live {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #ffffff;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.9);
+            animation: dotPulse 1.4s ease-in-out infinite;
         }
-        .subtitle {
-            margin-top: 6px;
-            font-size: 13px;
-            font-weight: 500;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-            color: #94a3b8;
+
+        @keyframes dotPulse {
+            0%, 100% { opacity: 0.45; transform: scale(0.9); }
+            50% { opacity: 1; transform: scale(1.15); }
         }
-        .progress-wrap {
-            width: 300px;
-            height: 5px;
+
+        .copyright {
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.45);
+        }
+
+        .progress-track {
+            width: 100%;
+            height: 3.5px;
             border-radius: 999px;
-            background: rgba(255, 255, 255, 0.1);
-            margin-top: 32px;
+            background: rgba(255, 255, 255, 0.16);
             overflow: hidden;
+            position: relative;
         }
+
         .progress-bar {
-            width: 45%;
+            width: 42%;
             height: 100%;
             border-radius: 999px;
-            background: linear-gradient(90deg, #ef4444 0%, #ffffff 50%, #2563eb 100%);
-            animation: slide 1.3s ease-in-out infinite;
+            background: linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0%, #ffffff 60%, rgba(255, 255, 255, 0.4) 100%);
+            box-shadow: 0 0 14px rgba(255, 255, 255, 0.75);
+            animation: slideBar 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
         }
-        @keyframes slide {
+
+        @keyframes slideBar {
             0% { transform: translateX(-110%); }
-            100% { transform: translateX(250%); }
-        }
-        .status {
-            margin-top: 12px;
-            font-size: 12px;
-            color: #cbd5e1;
-            opacity: 0.85;
-        }
-        .ver {
-            position: absolute;
-            bottom: 14px;
-            right: 20px;
-            font-size: 11px;
-            color: rgba(255, 255, 255, 0.35);
-            font-family: monospace;
+            100% { transform: translateX(260%); }
         }
     </style>
 </head>
 <body>
-    <div class="card">
-        <div class="glow-red"></div>
-        <div class="glow-blue"></div>
-        <div class="logo-ring">
-            <div class="logo-inner">
-                <img src="../build/MarvidFlow_Logo.png" alt="MarvidFlow" onerror="this.style.display='none'">
+    <div class="splash-card">
+        <img class="splash-artwork" src="../build/setup-banner.jpg" alt="" onerror="this.style.display='none'">
+        <div class="splash-scrim"></div>
+
+        <div class="splash-top">
+            <div class="brand-lockup">
+                <img class="brand-logo" src="../build/MarvidFlow_Logo.png" alt="MarvidFlow" onerror="this.style.display='none'">
+                <div class="brand-titles">
+                    <div class="brand-name">MarvidFlow Studio</div>
+                    <div class="brand-tagline">AI Motion &amp; Video Engine</div>
+                </div>
+            </div>
+            <span class="version-pill">v1.0.0</span>
+        </div>
+
+        <div class="splash-bottom">
+            <div class="status-row">
+                <div class="status-left">
+                    <span class="dot-live"></span>
+                    <span id="splashStepText">Initialisation du moteur local…</span>
+                </div>
+                <span class="copyright">© 2026 Ndaraw Fall</span>
+            </div>
+            <div class="progress-track">
+                <div class="progress-bar"></div>
             </div>
         </div>
-        <div class="brand">MarvidFlow <span>Studio</span></div>
-        <div class="subtitle">AI Motion &amp; Video Engine</div>
-        <div class="progress-wrap"><div class="progress-bar"></div></div>
-        <div class="status">Démarrage du studio local…</div>
-        <div class="ver">v1.0.0</div>
     </div>
+
+    <script>
+        const steps = [
+            'Initialisation du moteur local…',
+            'Chargement des modules IA & FFmpeg…',
+            'Préparation de votre espace de travail…'
+        ];
+        let stepIdx = 0;
+        const stepEl = document.getElementById('splashStepText');
+        setInterval(() => {
+            stepIdx = (stepIdx + 1) % steps.length;
+            if (stepEl) stepEl.textContent = steps[stepIdx];
+        }, 900);
+    </script>
 </body>
 </html>

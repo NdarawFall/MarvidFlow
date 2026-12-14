@@ -5,7 +5,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { exec, spawn } = require('child_process');
+const { exec, execFile, spawn } = require('child_process');
 
 let PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 process.env.ACTIVE_STUDIO_PORT = String(PORT);
@@ -35,6 +35,8 @@ const MIME_TYPES = {
 // État global du rendu
 let renderState = {
     isRendering: false,
+    cancelRequested: false,
+    cancelled: false,
     videoName: null,
     progress: 0,
     statusText: 'Inactif',
@@ -1133,6 +1135,8 @@ const server = http.createServer(async (req, res) => {
 
             renderState = {
                 isRendering: true,
+                cancelRequested: false,
+                cancelled: false,
                 videoName,
                 progress: 5,
                 statusText: `Vérification de l'environnement...`,
@@ -1150,22 +1154,36 @@ const server = http.createServer(async (req, res) => {
 
     // 4. API pour annuler un rendu en cours
     if (cleanUrl === '/api/cancel-render' && req.method === 'POST') {
-        if (currentRenderProcess && renderState.isRendering) {
+        if (currentRenderProcess && renderState.isRendering && !renderState.cancelRequested) {
+            renderState.cancelRequested = true;
+            renderState.statusText = 'Annulation du rendu en cours…';
+            renderState.logs.push('⏹ Arrêt demandé. Suppression du fichier incomplet après fermeture du moteur…');
             try {
                 if (process.platform === 'win32') {
-                    exec(`taskkill /pid ${currentRenderProcess.pid} /T /F`);
+                    execFile('taskkill', ['/pid', String(currentRenderProcess.pid), '/T', '/F'], { windowsHide: true }, (err) => {
+                        if (err && currentRenderProcess) {
+                            renderState.logs.push(`Impossible d'arrêter immédiatement le processus : ${err.message}`);
+                        }
+                    });
                 } else {
-                    currentRenderProcess.kill('SIGKILL');
+                    const renderPid = currentRenderProcess.pid;
+                    try { process.kill(-renderPid, 'SIGTERM'); }
+                    catch (e) { currentRenderProcess.kill('SIGTERM'); }
+                    const processToStop = currentRenderProcess;
+                    setTimeout(() => {
+                        if (currentRenderProcess === processToStop && renderState.cancelRequested) {
+                            try { process.kill(-renderPid, 'SIGKILL'); }
+                            catch (e) { processToStop.kill('SIGKILL'); }
+                        }
+                    }, 1500).unref();
                 }
-            } catch (e) {}
-            currentRenderProcess = null;
-            renderState.isRendering = false;
-            setVideoProcessLock(false, 'render');
-            renderState.statusText = 'Rendu interrompu par l\'utilisateur';
-            renderState.progress = 0;
-            renderState.logs.push('⛔ Rendu arrêté.');
+            } catch (e) {
+                renderState.cancelRequested = false;
+                res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                return res.end(JSON.stringify({ error: `Impossible d'arrêter le rendu : ${e.message}` }));
+            }
             res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate', 'Pragma': 'no-cache', 'Expires': '0' });
-            return res.end(JSON.stringify({ success: true, message: 'Rendu annulé' }));
+            return res.end(JSON.stringify({ success: true, pending: true, message: 'Arrêt du rendu demandé' }));
         }
         res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         return res.end(JSON.stringify({ error: 'Aucun rendu en cours' }));
@@ -1963,24 +1981,8 @@ const server = http.createServer(async (req, res) => {
     // 5e. API pour sauvegarder ou charger les clés & paramètres dans api_config.json
     
     // -------------------------------------------------------------------------
-    // API KOMBO IA & DÉTECTION AGENTS LOCAUX (Claude Code, Antigravity, Groq, OpenRouter)
+    // API KOMBO IA (Groq, OpenRouter, Gemini)
     // -------------------------------------------------------------------------
-    if (cleanUrl === '/api/ai/detect' && req.method === 'GET') {
-        try {
-            const { detectLocalAiAgents } = require('./ai_kombo.cjs');
-            const agents = detectLocalAiAgents();
-            res.writeHead(200, {
-                'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*',
-                'Cache-Control': 'no-store, no-cache, must-revalidate'
-            });
-            return res.end(JSON.stringify({ success: true, agents }));
-        } catch (err) {
-            res.writeHead(500, { 'Content-Type': 'application/json' });
-            return res.end(JSON.stringify({ success: false, error: err.message }));
-        }
-    }
-
     if (cleanUrl === '/api/ai/test-provider' && req.method === 'POST') {
         let body = '';
         req.on('data', chunk => { body += chunk; });
@@ -2700,7 +2702,7 @@ const server = http.createServer(async (req, res) => {
 
                 console.log("[Studio Chat] Message reçu sur " + videoPathRel + " : « " + instruction + " »");
 
-                // Appel via le Kombo IA Multi-Modèles (Gemini, Groq, Claude Code CLI, OpenRouter, Antigravity)
+                // Appel via le Kombo IA Multi-Modèles (Gemini, Groq, OpenRouter)
                 const { callAiKombo } = require('./ai_kombo.cjs');
                 const systemPrompt = "Tu es l'assistant IA créatif et motion designer de AutoFrame pour le studio de montage vidéo.\n" +
                     "L'utilisateur s'adresse à toi dans l'interface de discussion dédiée à la vidéo en cours d'édition (" + path.basename(videoPathRel) + ").\n\n" +
@@ -2885,7 +2887,7 @@ function startNativeRender(videoName) {
     renderState.logs.push('Démarrage de render.cjs...');
 
     const renderScript = path.join(ROOT_DIR, '07_Scripts', 'render.cjs');
-    const child = spawn('node', [renderScript, videoName], { cwd: ROOT_DIR });
+    const child = spawn('node', [renderScript, videoName], { cwd: ROOT_DIR, detached: process.platform !== 'win32' });
     currentRenderProcess = child;
 
     child.stdout.on('data', (d) => {
@@ -2905,10 +2907,16 @@ function startNativeRender(videoName) {
     });
 
     child.on('close', (code) => {
-        currentRenderProcess = null;
-        renderState.isRendering = false;
-        setVideoProcessLock(false, 'render');
-        if (code === 0) {
+        const wasCancelled = renderState.cancelRequested;
+        if (wasCancelled) {
+            removePartialRenderFiles(renderState.videoName);
+            renderState.cancelRequested = false;
+            renderState.cancelled = true;
+            renderState.progress = 0;
+            renderState.statusText = 'Rendu annulé — fichier incomplet supprimé';
+            renderState.logs.push('⛔ Rendu annulé. Le MP4 incomplet et son fichier temporaire ont été supprimés.');
+        } else if (code === 0) {
+            renderState.cancelled = false;
             renderState.progress = 100;
             renderState.statusText = 'Rendu terminé avec succès !';
             renderState.logs.push('✅ Rendu finalisé.');
@@ -2916,10 +2924,34 @@ function startNativeRender(videoName) {
                 logger: (msg) => renderState.logs.push(msg)
             });
         } else {
+            removePartialRenderFiles(renderState.videoName);
+            renderState.cancelled = false;
             renderState.statusText = 'Échec du rendu (Code: ' + code + ')';
-            renderState.logs.push('❌ Le processus s\'est arrêté avec code ' + code);
+            renderState.logs.push('❌ Le processus s\'est arrêté avec code ' + code + '. Le fichier vidéo incomplet a été supprimé.');
         }
+        currentRenderProcess = null;
+        renderState.isRendering = false;
+        setVideoProcessLock(false, 'render');
     });
+}
+
+function removePartialRenderFiles(videoName) {
+    const baseName = path.basename(String(videoName || ''));
+    if (!baseName) return;
+
+    const outputName = baseName.replace(/\.html$/i, '.mp4');
+    const outputDir = path.resolve(ROOT_DIR, '08_Rendus');
+    const outputFile = path.resolve(outputDir, outputName);
+    const muxFile = outputFile.replace(/\.mp4$/i, '_with_audio.mp4');
+
+    for (const filePath of [outputFile, muxFile]) {
+        if (path.dirname(filePath) !== outputDir) continue;
+        try {
+            if (fs.existsSync(filePath)) fs.rmSync(filePath, { force: true });
+        } catch (err) {
+            renderState.logs.push(`⚠️ Nettoyage impossible pour ${path.basename(filePath)} : ${err.message}`);
+        }
+    }
 }
 
 server.on('error', (err) => {

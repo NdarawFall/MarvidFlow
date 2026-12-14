@@ -403,23 +403,23 @@
         }
 
         .btn-primary {
-            background: #ff3344;
-            color: #ffffff;
-            border: 1px solid #ff3344;
+            background: #ffffff;
+            color: #000000;
+            border: 1px solid #ffffff;
             font-size: 13px;
             font-weight: 700;
             padding: 12px 24px;
             border-radius: var(--radius-sm);
             cursor: pointer;
             transition: var(--transition-smooth);
-            box-shadow: 0 4px 18px rgba(255, 51, 68, 0.35);
+            box-shadow: 0 4px 18px rgba(255, 255, 255, 0.15);
         }
 
         .btn-primary:hover {
-            background: #e62234;
-            border-color: #e62234;
+            background: #e0e0e0;
+            border-color: #e0e0e0;
             transform: translateY(-1px);
-            box-shadow: 0 6px 25px rgba(255, 51, 68, 0.55);
+            box-shadow: 0 6px 25px rgba(255, 255, 255, 0.25);
         }
 
         .btn-secondary {
@@ -706,9 +706,9 @@
             white-space: nowrap;
         }
         .agent-status-badge.detected {
-            background: rgba(16, 185, 129, 0.15);
-            border-color: rgba(16, 185, 129, 0.35);
-            color: #34d399;
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.35);
+            color: #ffffff;
         }
         .agent-status-badge.not-detected {
             background: rgba(100, 116, 139, 0.12);
@@ -760,8 +760,8 @@
             transition: all 0.2s ease;
         }
         .kombo-item-card.is-active {
-            border-color: rgba(59, 130, 246, 0.35);
-            background: rgba(59, 130, 246, 0.04);
+            border-color: rgba(255, 255, 255, 0.35);
+            background: rgba(255, 255, 255, 0.05);
         }
         .kombo-item-card.is-disabled {
             opacity: 0.55;
@@ -787,9 +787,9 @@
             white-space: nowrap;
         }
         .kombo-item-card.is-primary .kombo-priority-tag {
-            background: rgba(37, 99, 235, 0.25);
-            border-color: #3b82f6;
-            color: #60a5fa;
+            background: rgba(255, 255, 255, 0.2);
+            border-color: #ffffff;
+            color: #ffffff;
         }
         .kombo-name-block {
             display: flex;

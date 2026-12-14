@@ -15,6 +15,7 @@
         let dashboardClientFilter = '';
         let assetCategoryFilter = 'all';
         let assetSubfolderFilter = 'all';
+        let assetSearchQuery = '';
 
         // Suppression en cours
         let channelToDeleteId = null;
@@ -71,6 +72,7 @@
         }
 
         function switchView(viewName) {
+            if (viewName !== 'settings') clearApiTestPanel();
             currentView = viewName;
             localStorage.setItem('autoframe_active_view', viewName);
             window.location.hash = '#' + viewName;
@@ -83,14 +85,15 @@
 
             // Mise à jour de la topbar (Noms stricts des sections sans fioritures)
             const viewTitles = {
-                'dashboard': 'Dashboard',
+                'dashboard': 'Tableau de bord',
                 'reseaux': 'Mes Réseaux',
                 'clients': 'Montage Clients',
-                'assets': 'Assets',
+                'assets': 'Bibliothèque',
+                'help': 'Centre d’aide',
                 'create_video': 'Créer une vidéo',
                 'settings': 'Paramètres'
             };
-            document.getElementById('activeViewTitle').textContent = viewTitles[viewName] || 'Dashboard';
+            document.getElementById('activeViewTitle').textContent = viewTitles[viewName] || 'Tableau de bord';
 
             // Mise à jour de la sidebar
             document.querySelectorAll('.sidebar-nav-item').forEach(item => {
@@ -120,7 +123,7 @@
                 if (viewName === 'dashboard') renderDashboardProjects();
                 if (viewName === 'reseaux') renderChannelsView();
                 if (viewName === 'create_video') renderCustomChannelPicker();
-                if (viewName === 'settings') { if (typeof detectLocalAiAgentsUi === 'function') detectLocalAiAgentsUi(); if (typeof renderKomboListUI === 'function') renderKomboListUI(); if (typeof handleSettingsScroll === 'function') setTimeout(handleSettingsScroll, 60); }
+                if (viewName === 'settings') { if (typeof renderKomboListUI === 'function') renderKomboListUI(); if (typeof handleSettingsScroll === 'function') setTimeout(handleSettingsScroll, 60); }
                 if (viewName === 'clients') renderClientsView();
                 if (viewName === 'assets') renderAssetsView();
             }
@@ -335,34 +338,39 @@
         }
 
         function hideInitialAppLoader() {
+            const loader = document.getElementById('appInitialLoader');
+            if (!loader) return;
             setTimeout(() => {
-                const loader = document.getElementById('appInitialLoader');
-                if (!loader) return;
                 loader.style.opacity = '0';
                 loader.style.pointerEvents = 'none';
                 setTimeout(() => {
                     if (loader && loader.parentNode) loader.parentNode.removeChild(loader);
                 }, 400);
-            }, 350);
+            }, 180);
         }
 
-        function loadAllInitialData() {
+        async function loadAllInitialData() {
             // 0. Restauration de l'état réduit / étendu de la sidebar
             initSidebarState();
 
-            // 1. Initialisation synchrone immédiate (0ms - du tic au tac)
+            // 1. Initialisation synchrone immédiate depuis le cache local
             initLocalDataSynchronously();
 
-            // 2. Rendu instantané : Dashboard par défaut à l'ouverture, sauf si un #hash précis est dans l'URL
+            // 2. Rendu initial des compteurs et de la vue active
             updateSidebarCounters();
             const initialHash = window.location.hash ? window.location.hash.replace('#', '') : 'dashboard';
             switchView(initialHash);
 
-            // 3. Masquage fluide de l'écran de chargement initial (fond flou + cercle)
-            hideInitialAppLoader();
+            // 3. Préchargement complet des données serveur avant d'afficher l'interface
+            try {
+                await Promise.race([
+                    syncServerDataInBackground(),
+                    new Promise(resolve => setTimeout(resolve, 2500))
+                ]);
+            } catch (e) {}
 
-            // 4. Synchronisation non bloquante en arrière-plan
-            syncServerDataInBackground();
+            // 4. Masquage fluide de l'écran de chargement initial une fois tout chargé
+            hideInitialAppLoader();
         }
 
         async function syncServerDataInBackground() {
@@ -520,7 +528,8 @@
 
 
         function updateSidebarCounters() {
-            document.getElementById('navCounterDashboard').textContent = allVideosList.length;
+            const dashboardCounter = document.getElementById('navCounterDashboard');
+            if (dashboardCounter) dashboardCounter.textContent = allVideosList.length;
             document.getElementById('navCounterReseaux').textContent = channelsCache.length;
             document.getElementById('navCounterClients').textContent = clientsCache.length;
             document.getElementById('navCounterAssets').textContent = assetsCatalogList.length;
@@ -530,6 +539,136 @@
             loadAllInitialData();
             showToast('Données actualisées');
         }
+
+        // --- BOUTON "METTRE À JOUR" DE LA TOPBAR : ACTIF UNIQUEMENT SI UNE MISE À JOUR EXISTE ---
+        let topbarUpdateState = { status: 'idle' };
+
+        function renderTopbarUpdateButton(state) {
+            const btn = document.getElementById('topbarUpdateBtn');
+            if (!btn) return;
+            const status = (state && state.status) || 'idle';
+            const hasUpdate = status === 'available' || status === 'downloading' || status === 'downloaded';
+            btn.classList.toggle('is-update-disabled', !hasUpdate);
+            btn.classList.toggle('is-update-available', hasUpdate);
+            btn.setAttribute('aria-disabled', hasUpdate ? 'false' : 'true');
+
+            if (status === 'available') {
+                btn.title = state.latestVersion ? `Mise à jour v${state.latestVersion} disponible : cliquer pour installer` : 'Mise à jour disponible : cliquer pour installer';
+            } else if (status === 'downloading') {
+                btn.title = `Téléchargement de la mise à jour... ${Math.round(state.progress || 0)}%`;
+            } else if (status === 'downloaded') {
+                btn.title = 'Mise à jour prête : cliquer pour redémarrer et installer';
+            } else if (status === 'checking') {
+                btn.title = 'Recherche de mise à jour en cours...';
+            } else if (status === 'error') {
+                btn.title = 'Vérification de mise à jour impossible';
+            } else {
+                btn.title = 'Aucune mise à jour disponible';
+            }
+        }
+
+        async function pollAppUpdateStatus() {
+            try {
+                const res = await fetch('/api/app/update-status');
+                if (!res.ok) return;
+                topbarUpdateState = await res.json();
+                renderTopbarUpdateButton(topbarUpdateState);
+            } catch (e) {}
+        }
+
+        async function handleTopbarUpdateClick() {
+            const status = topbarUpdateState.status;
+            const btn = document.getElementById('topbarUpdateBtn');
+            const hasUpdate = status === 'available' || status === 'downloading' || status === 'downloaded';
+            if (!hasUpdate) {
+                if (btn) btn.blur();
+                return;
+            }
+            if (status === 'available') {
+                try {
+                    await fetch('/api/app/install-update', { method: 'POST' });
+                    showToast('Installation de la mise à jour...');
+                } catch (e) {
+                    showToast('Impossible de lancer la mise à jour', 'error');
+                }
+                pollAppUpdateStatus();
+            } else if (status === 'downloaded') {
+                showToast('Mise à jour prête : redémarrez l\'application pour l\'installer');
+            } else if (status === 'downloading') {
+                showToast('Téléchargement de la mise à jour en cours...');
+            }
+        }
+
+        // --- STATUT CONNEXION INTERNET EN TEMPS RÉEL (TOPBAR) ---
+        let _lastKnownOnlineState = null;
+
+        function updateNetworkStatusUI(isOnline, notifyChange = true) {
+            const pill = document.getElementById('networkStatusPill');
+            const iconEl = document.getElementById('networkStatusIcon');
+            const textEl = document.getElementById('networkStatusText');
+            if (!pill || !iconEl || !textEl) return;
+
+            pill.classList.toggle('is-online', isOnline);
+            pill.classList.toggle('is-offline', !isOnline);
+
+            if (isOnline) {
+                textEl.textContent = 'En ligne';
+                pill.title = 'Connexion internet active';
+                iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path></svg>';
+            } else {
+                textEl.textContent = 'Hors ligne';
+                pill.title = 'Aucune connexion internet détectée';
+                iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;"><path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6"></path><path d="M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+            }
+
+            if (notifyChange && _lastKnownOnlineState !== null && _lastKnownOnlineState !== isOnline) {
+                if (typeof showToast === 'function') {
+                    if (isOnline) {
+                        showToast('Connexion internet rétablie', '☁️');
+                    } else {
+                        showToast('Connexion internet perdue — mode hors ligne', '⚠️');
+                    }
+                }
+            }
+            _lastKnownOnlineState = isOnline;
+        }
+
+        async function checkRealInternetConnectivity(notifyChange = true) {
+            if (!navigator.onLine) {
+                updateNetworkStatusUI(false, notifyChange);
+                return;
+            }
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 3500);
+            try {
+                await fetch('https://dns.google/resolve?name=google.com&type=A', {
+                    mode: 'no-cors',
+                    cache: 'no-store',
+                    signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+                updateNetworkStatusUI(true, notifyChange);
+            } catch (err) {
+                clearTimeout(timeoutId);
+                updateNetworkStatusUI(false, notifyChange);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            updateNetworkStatusUI(navigator.onLine, false);
+            checkRealInternetConnectivity(false);
+            window.addEventListener('online', () => {
+                updateNetworkStatusUI(true, true);
+                checkRealInternetConnectivity(true);
+            });
+            window.addEventListener('offline', () => {
+                updateNetworkStatusUI(false, true);
+            });
+            setInterval(() => checkRealInternetConnectivity(true), 12000);
+
+            pollAppUpdateStatus();
+            setInterval(pollAppUpdateStatus, 60000);
+        });
 
         function toggleUserProfileMenu(e) {
             if (e) e.stopPropagation();
@@ -617,14 +756,15 @@
 
                 filteredChannels.forEach(c => {
                     const isSel = activeSubFilterId === c.id;
-                    const avatarStyle = c.avatar ? `background-image: url('../${c.avatar.replace(/^\.\.\//, '')}');` : '';
+                    const avatarSrc = formatAvatarSrc(c.avatar);
+                    const avatarStyle = avatarSrc ? `background-image: url('${avatarSrc}');` : '';
                     const fallbackLetter = c.name ? c.name.charAt(0).toUpperCase() : 'C';
                     const vidCount = allVideosList.filter(v => v.channelId === c.id).length;
 
                     html += `
                         <div class="subfilter-chip ${isSel ? 'active' : ''}" onclick="selectDashboardSubFilter('${c.id}')">
                             <div class="subfilter-chip-avatar" style="${avatarStyle}">
-                                ${!c.avatar ? fallbackLetter : ''}
+                                ${!avatarSrc ? fallbackLetter : ''}
                             </div>
                             <span>${escapeHtml(c.name)}</span>
                             <span style="font-size: 10px; opacity: 0.7; font-family: 'JetBrains Mono', monospace;">${vidCount}</span>
@@ -640,14 +780,15 @@
 
                 clientsCache.forEach(cl => {
                     const isSel = activeSubFilterId === cl.name;
-                    const avatarStyle = cl.avatar ? `background-image: url('../${cl.avatar.replace(/^\.\.\//, '')}');` : '';
+                    const avatarSrc = formatAvatarSrc(cl.avatarUrl || cl.avatar);
+                    const avatarStyle = avatarSrc ? `background-image: url('${avatarSrc}');` : '';
                     const fallbackLetter = cl.name ? cl.name.charAt(0).toUpperCase() : 'C';
                     const vidCount = allVideosList.filter(v => v.client === cl.name).length;
 
                     html += `
                         <div class="subfilter-chip ${isSel ? 'active' : ''}" onclick="selectDashboardSubFilter('${cl.name}')">
                             <div class="subfilter-chip-avatar" style="${avatarStyle}">
-                                ${!cl.avatar ? fallbackLetter : ''}
+                                ${!avatarSrc ? fallbackLetter : ''}
                             </div>
                             <span>${escapeHtml(cl.name)}</span>
                             <span style="font-size: 10px; opacity: 0.7; font-family: 'JetBrains Mono', monospace;">${vidCount}</span>
@@ -1081,7 +1222,8 @@
             }
 
             grid.innerHTML = list.map(c => {
-                const avatarStyle = c.avatar ? `background-image: url('../${c.avatar.replace(/^\.\.\//, '')}');` : '';
+                const avatarSrc = formatAvatarSrc(c.avatar);
+                const avatarStyle = avatarSrc ? `background-image: url('${avatarSrc}');` : '';
                 const fallbackLetter = c.name ? c.name.charAt(0).toUpperCase() : 'C';
 
                 let platformSvg = '';
@@ -1120,8 +1262,8 @@
                 return `
                     <div class="channel-card" onclick="openChannelDetailView('${c.id}')" style="cursor: pointer;">
                         <div class="channel-header">
-                            <div class="channel-avatar-circle" style="${avatarStyle}" onclick="triggerChangeChannelAvatar('${c.id}')" title="Changer l'avatar de la chaîne">
-                                ${!c.avatar ? fallbackLetter : ''}
+                            <div class="channel-avatar-circle" style="${avatarStyle}" onclick="event.stopPropagation(); triggerChangeChannelAvatar('${c.id}')" title="Changer l'avatar de la chaîne">
+                                ${!avatarSrc ? fallbackLetter : ''}
                                 <div class="channel-avatar-hover">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
                                 </div>
@@ -1139,7 +1281,7 @@
                         </div>
 
                         <div class="channel-stats-row">
-                            <span>Vidéos publiées</span>
+                            <span>Vidéos créées</span>
                             <b>${c.videoCount || 0} vidéo${(c.videoCount || 0) > 1 ? 's' : ''}</b>
                         </div>
 
@@ -1209,10 +1351,8 @@
         let newChannelAvatarBase64 = null;
         function handleNewChannelAvatarFile(input) {
             if (!input.files || !input.files[0]) return;
-            const file = input.files[0];
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                newChannelAvatarBase64 = e.target.result;
+            openAvatarCropper(input.files[0], (croppedBase64) => {
+                newChannelAvatarBase64 = croppedBase64;
                 const prev = document.getElementById('newChannelAvatarPreview');
                 if (prev) {
                     const emptyIcon = prev.querySelector('.avatar-empty-icon');
@@ -1220,8 +1360,8 @@
                     prev.style.backgroundImage = `url('${newChannelAvatarBase64}')`;
                     prev.classList.add('has-image');
                 }
-            };
-            reader.readAsDataURL(file);
+            });
+            input.value = '';
         }
 
         async function submitCreateChannel() {
@@ -1250,13 +1390,22 @@
                 });
                 if (res.ok) {
                     const saved = await res.json();
-                    channelsCache.unshift(saved.channel || newChannel);
+                    let createdChannel = saved.channel;
+                    if (!createdChannel && Array.isArray(saved.channels)) {
+                        createdChannel = saved.channels.find(c => c.id === newChannel.id);
+                    }
+                    const finalChannel = createdChannel || newChannel;
+                    if (finalChannel.avatar && !finalChannel.avatar.startsWith('data:')) {
+                        markAvatarUpdated(finalChannel.avatar);
+                    }
+                    channelsCache.unshift(finalChannel);
                 } else {
                     channelsCache.unshift(newChannel);
                 }
             } catch (e) {
                 channelsCache.unshift(newChannel);
             }
+            try { localStorage.setItem(SNAPSHOT_KEY_CHANNELS, JSON.stringify(channelsCache)); } catch (e) {}
 
             closeAddChannelModal();
             showToast(`Chaîne "${name}" créée avec succès !`);
@@ -1296,14 +1445,128 @@
         // =====================================================================
         // SECTION MONTAGE CLIENTS (TRANSPOSITION COMPLÈTE DE MONTEUR.HTML)
         // =====================================================================
-        function formatClientAvatarSrc(url) {
+        const _avatarCacheBusters = {};
+
+        function markAvatarUpdated(url) {
+            if (!url) return;
+            const clean = String(url).trim().replace(/^\.\.\//, '').split('?')[0];
+            if (clean && !clean.startsWith('data:') && !clean.startsWith('blob:')) {
+                _avatarCacheBusters[clean] = Date.now();
+            }
+        }
+
+        function formatAvatarSrc(url) {
             if (!url) return '';
             const trimmed = String(url).trim();
             if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('blob:')) {
                 return trimmed;
             }
-            return `../${trimmed.replace(/^\.\.\//, '')}`;
+            const clean = trimmed.replace(/^\.\.\//, '').replace(/^\/+/, '');
+            const buster = _avatarCacheBusters[clean.split('?')[0]];
+            const base = trimmed.startsWith('/') ? trimmed : `../${clean}`;
+            if (buster && !base.includes('?')) {
+                return `${base}?t=${buster}`;
+            }
+            return base;
         }
+
+        function formatClientAvatarSrc(url) {
+            return formatAvatarSrc(url);
+        }
+
+        function triggerClientAvatarInput() {
+            if (!activeClient) return;
+            const input = document.getElementById('clientAvatarUploadInput');
+            if (input) input.click();
+        }
+
+        function handleClientAvatarUploadFile(event) {
+            const input = event.target;
+            const file = input && input.files && input.files[0];
+            if (!file || !activeClient) return;
+            openAvatarCropper(file, async (croppedBase64) => {
+                const base64Data = croppedBase64.split(',')[1];
+                try {
+                    const res = await fetch('/api/clients/avatar', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            client: activeClient.name,
+                            filename: 'avatar.png',
+                            data: base64Data
+                        })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success && data.avatarUrl) {
+                        markAvatarUpdated(data.avatarUrl);
+                        activeClient.avatarUrl = data.avatarUrl;
+                        const idx = clientsCache.findIndex(c => c.name === activeClient.name);
+                        if (idx >= 0) clientsCache[idx].avatarUrl = data.avatarUrl;
+                        try { localStorage.setItem(SNAPSHOT_KEY_CLIENTS, JSON.stringify(clientsCache)); } catch (e) {}
+                        renderClientsView();
+                        showToast(`Photo de profil de "${activeClient.name}" mise à jour !`);
+                    } else {
+                        showToast(data.error || 'Erreur lors de la mise à jour du logo client', '⚠️');
+                    }
+                } catch (err) {
+                    console.error('Erreur upload avatar client:', err);
+                    showToast('Erreur réseau lors de la mise à jour du logo', '⚠️');
+                }
+            });
+            input.value = '';
+        }
+
+        function openClientProfileModal(clientName) {
+            const client = clientsCache.find(item => item.name === clientName);
+            const modal = document.getElementById('clientProfileModal');
+            const image = document.getElementById('clientProfileModalImage');
+            const letter = document.getElementById('clientProfileModalLetter');
+            if (!client || !modal || !image || !letter) return;
+
+            document.getElementById('clientProfileModalName').textContent = client.name;
+            letter.textContent = client.name ? client.name.charAt(0).toUpperCase() : 'C';
+            letter.style.display = 'flex';
+            image.style.display = 'none';
+            image.removeAttribute('src');
+
+            const avatarSrc = formatClientAvatarSrc(client.avatarUrl);
+            if (avatarSrc) {
+                image.alt = `Photo de ${client.name}`;
+                image.dataset.clientName = client.name;
+                image.onload = () => {
+                    if (image.dataset.clientName === client.name) {
+                        image.style.display = 'block';
+                        letter.style.display = 'none';
+                    }
+                };
+                image.onerror = () => {
+                    if (image.dataset.clientName === client.name) image.style.display = 'none';
+                };
+                image.src = avatarSrc;
+            }
+
+            modal.style.display = 'flex';
+            modal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('client-profile-modal-open');
+        }
+
+        function closeClientProfileModal() {
+            const modal = document.getElementById('clientProfileModal');
+            if (!modal) return;
+            modal.style.display = 'none';
+            modal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('client-profile-modal-open');
+        }
+
+        function handleClientProfileModalBackdrop(event) {
+            if (event.target === event.currentTarget) closeClientProfileModal();
+        }
+
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && document.getElementById('clientProfileModal')?.getAttribute('aria-hidden') === 'false') {
+                closeClientProfileModal();
+            }
+        });
 
         function renderClientsView() {
             const circleContainer = document.getElementById('clientsCircleContainer');
@@ -1323,16 +1586,27 @@
                 const fallbackChar = cl.name ? cl.name.charAt(0).toUpperCase() : 'C';
 
                 return `
-                    <button type="button" class="client-circle-item ${isActive ? 'active' : ''}" onclick="selectActiveClient('${cl.name}')">
+                    <button type="button" class="client-circle-item ${isActive ? 'active' : ''}" data-client-name="${escapeHtml(cl.name)}">
                         <div class="client-avatar-ring">
-                            ${avatarSrc ? `<img src="${avatarSrc}" alt="${cl.name}" onerror="this.onerror=null; this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">` : ''}
-                            <div class="avatar-letter" style="${avatarSrc ? 'display:none;' : ''}">${fallbackChar}</div>
+                            ${avatarSrc ? `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(cl.name)}" onerror="this.onerror=null; this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">` : ''}
+                            <div class="avatar-letter" style="${avatarSrc ? 'display:none;' : ''}">${escapeHtml(fallbackChar)}</div>
                             <span class="client-circle-count">${getClientTotalFilesCount(cl)}</span>
                         </div>
                         <span class="client-circle-name" title="${escapeHtml(cl.name)}">${escapeHtml(cl.name)}</span>
                     </button>
                 `;
             }).join('');
+
+            circleContainer.querySelectorAll('.client-circle-item').forEach(item => {
+                const clientName = item.dataset.clientName;
+                item.addEventListener('click', () => {
+                    selectActiveClient(clientName);
+                });
+                item.addEventListener('dblclick', event => {
+                    event.preventDefault();
+                    openClientProfileModal(clientName);
+                });
+            });
 
             renderActiveClientWorkspace();
         }
@@ -1347,7 +1621,10 @@
             if (found) {
                 activeClient = found;
                 try { localStorage.setItem(SNAPSHOT_KEY_ACTIVE_CLIENT, name); } catch(e) {}
-                renderClientsView();
+                document.querySelectorAll('#clientsCircleContainer .client-circle-item').forEach(item => {
+                    item.classList.toggle('active', item.dataset.clientName === name);
+                });
+                renderActiveClientWorkspace();
             }
         }
 
@@ -1359,11 +1636,13 @@
             const btnVideos = document.getElementById('btnClientTabVideos');
             const promptContainer = document.getElementById('clientPromptContainer');
             const videosContainer = document.getElementById('clientVideosListContainer');
+            const createAssetsContainer = document.getElementById('clientCreateAssetsContainer');
 
             if (btnCreate) btnCreate.classList.toggle('active', activeClientWorkspaceTab === 'create');
             if (btnVideos) btnVideos.classList.toggle('active', activeClientWorkspaceTab === 'videos');
             if (promptContainer) promptContainer.style.display = activeClientWorkspaceTab === 'create' ? 'flex' : 'none';
             if (videosContainer) videosContainer.style.display = activeClientWorkspaceTab === 'videos' ? 'flex' : 'none';
+            if (createAssetsContainer) createAssetsContainer.style.display = activeClientWorkspaceTab === 'create' ? 'flex' : 'none';
 
             if (activeClientWorkspaceTab === 'videos') {
                 renderClientVideosGrid();
@@ -1570,10 +1849,8 @@
         let newClientAvatarBase64 = null;
         function handleNewClientAvatarFile(input) {
             if (!input.files || !input.files[0]) return;
-            const file = input.files[0];
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                newClientAvatarBase64 = e.target.result;
+            openAvatarCropper(input.files[0], (croppedBase64) => {
+                newClientAvatarBase64 = croppedBase64;
                 const prev = document.getElementById('newClientAvatarPreview');
                 if (prev) {
                     const emptyIcon = prev.querySelector('.avatar-empty-icon');
@@ -1581,8 +1858,8 @@
                     prev.style.backgroundImage = `url('${newClientAvatarBase64}')`;
                     prev.classList.add('has-image');
                 }
-            };
-            reader.readAsDataURL(file);
+            });
+            input.value = '';
         }
 
         async function submitCreateClient() {
@@ -1635,9 +1912,13 @@
             newClientAvatarBase64 = null;
             const prev = document.getElementById('newClientAvatarPreview');
             if (prev) {
-                prev.innerHTML = '+';
-                prev.style.backgroundImage = 'none';
+                prev.style.backgroundImage = '';
+                prev.classList.remove('has-image');
+                const emptyIcon = prev.querySelector('.avatar-empty-icon');
+                if (emptyIcon) emptyIcon.style.display = '';
             }
+            const newClFile = document.getElementById('newClientAvatarFile');
+            if (newClFile) newClFile.value = '';
 
             closeCreateClientModal();
             showToast(`Client "${name}" créé !`);
@@ -1829,6 +2110,11 @@
 
         function renderAssetCardItemHtml(item) {
             let previewHtml = '';
+            const assetLocation = String([item.subfolder, item.category, item.url].filter(Boolean).join('/')).toLowerCase().replace(/[\s_-]/g, '');
+            const assetExtension = String(item.name || '').split('.').pop().toLowerCase();
+            const isVoiceover = assetLocation.includes('voixoff') || assetLocation.includes('voiceover');
+            const isThreeD = assetLocation.includes('3d') || ['glb', 'gltf', 'obj', 'fbx', 'stl', 'usd', 'usdz', 'blend'].includes(assetExtension);
+            const isAudio = item.type === 'Audios' || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(assetExtension);
 
             if (item.type === 'Videos') {
                 // MINIATURE VIDÉO OPTIMISÉE SANS DÉCODEUR ACTIF (0ms de freeze, s'anime au survol après délai)
@@ -1846,11 +2132,24 @@
                 // IMAGE AVEC LAZY LOADING, TAILLE FIXE ET DÉCODAGE ASYNCHRONE (zéro lag mémoire)
                 previewHtml = `<img src="${item.url}" alt="${escapeHtml(item.name)}" width="200" height="140" loading="lazy" decoding="async" onerror="this.onerror=null; this.style.display='none';">`;
             } else {
-                // AUDIO OU AUTRE AVEC NOTE MUSICALE
+                let placeholderIcon = '';
+                let placeholderLabel = 'Fichier';
+                if (isVoiceover) {
+                    placeholderIcon = '<rect x="9" y="2" width="6" height="13" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"></path>';
+                    placeholderLabel = 'Voix off';
+                } else if (isThreeD) {
+                    placeholderIcon = '<path d="m12 2 9 5-9 5-9-5 9-5z"></path><path d="m3 7 9 5 9-5M3 7v10l9 5 9-5V7M12 12v10"></path>';
+                    placeholderLabel = 'Modèle 3D';
+                } else if (isAudio) {
+                    placeholderIcon = '<path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle>';
+                    placeholderLabel = 'Audio';
+                } else {
+                    placeholderIcon = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M8 13h8m-8 4h8"></path>';
+                }
                 previewHtml = `
                     <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 32px; height: 32px; color: #ffffff;"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
-                        <span style="font-size: 10px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace;">Audio Preview</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 34px; height: 34px; color: #d4d4d8;">${placeholderIcon}</svg>
+                        <span style="font-size: 10px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace;">${placeholderLabel}</span>
                     </div>
                 `;
             }
@@ -1950,17 +2249,17 @@
 
         function setupAssetInfiniteScroll() {
             if (assetInfiniteScrollBound) return;
-            const mainEl = document.querySelector('main.app-main');
-            if (!mainEl) return;
-            mainEl.addEventListener('scroll', () => {
+            const scrollEl = document.getElementById('assetsScrollArea') || document.querySelector('main.app-main');
+            if (!scrollEl) return;
+            scrollEl.addEventListener('scroll', () => {
                 if (currentView !== 'assets' || isAssetScrollTicking || isAssetsLoadingMore) return;
                 isAssetScrollTicking = true;
                 requestAnimationFrame(() => {
                     isAssetScrollTicking = false;
                     if (isAssetsLoadingMore) return;
                     // Auto-load seulement si l'utilisateur a défilé vers le bas (> 150px) et approche du fond (< 200px)
-                    const scrollBottom = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight;
-                    if (mainEl.scrollTop > 150 && scrollBottom < 200) {
+                    const scrollBottom = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+                    if (scrollEl.scrollTop > 150 && scrollBottom < 200) {
                         const totalCount = currentFilteredAssetsList.length;
                         if (assetCurrentDisplayCount < totalCount) {
                             loadMoreAssets();
@@ -1987,6 +2286,12 @@
                 return true;
             });
 
+            const searchTerm = assetSearchQuery.trim().toLowerCase();
+            if (searchTerm) {
+                filtered = filtered.filter(item => [item.name, item.subfolder, item.category, item.type]
+                    .some(value => String(value || '').toLowerCase().includes(searchTerm)));
+            }
+
             // Tri par date du plus récent au plus ancien
             filtered.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
             currentFilteredAssetsList = filtered;
@@ -1999,7 +2304,7 @@
             document.getElementById('assetCounterVectors').textContent = assetsCatalogList.filter(a => a.type === 'Vectors').length;
 
             if (filtered.length === 0) {
-                grid.innerHTML = '<div style="grid-column: 1 / -1; padding: 48px; text-align: center; color: var(--text-muted);">Aucun asset trouvé dans ce sous-dossier.</div>';
+                grid.innerHTML = '<div style="grid-column: 1 / -1; padding: 48px; text-align: center; color: var(--text-muted);">Aucun asset ne correspond aux filtres actuels.</div>';
                 return;
             }
 
@@ -2017,6 +2322,8 @@
             assetCategoryFilter = type;
             document.querySelectorAll('#viewAssets .channel-filter-pill').forEach(b => b.classList.remove('active'));
             if (btn) btn.classList.add('active');
+            const scrollEl = document.getElementById('assetsScrollArea');
+            if (scrollEl) scrollEl.scrollTop = 0;
             renderAssetsView();
         }
 
@@ -2024,7 +2331,19 @@
             assetCurrentDisplayCount = assetPageSize;
             assetSubfolderFilter = sub;
             document.querySelectorAll('.subfolder-chip').forEach(b => b.classList.remove('active'));
-            if (btn) btn.classList.add('active');
+            if (btn && btn.classList.contains('subfolder-chip')) btn.classList.add('active');
+            const folderSelect = document.getElementById('assetSubfolderSelect');
+            if (folderSelect && folderSelect.value !== sub) folderSelect.value = sub;
+            const scrollEl = document.getElementById('assetsScrollArea');
+            if (scrollEl) scrollEl.scrollTop = 0;
+            renderAssetsView();
+        }
+
+        function searchAssets(query) {
+            assetSearchQuery = query || '';
+            assetCurrentDisplayCount = assetPageSize;
+            const scrollEl = document.getElementById('assetsScrollArea');
+            if (scrollEl) scrollEl.scrollTop = 0;
             renderAssetsView();
         }
 
@@ -3194,6 +3513,8 @@
                 document.getElementById(modalId).classList.remove('open');
                 if (modalId === 'assetAudioModal') closeAssetAudioModal();
                 if (modalId === 'videoPlayerModalOverlay') closeGrandVideoPlayer();
+                if (modalId === 'avatarCropperModal') closeAvatarCropperModal();
+                if (modalId === 'tutorialVideoModal') closeTutorialVideoModal();
             }
         }
 
@@ -3243,6 +3564,7 @@
                 document.querySelectorAll('.modal-overlay, .script-modal-overlay').forEach(m => m.classList.remove('open'));
                 closeAssetAudioModal();
                 closeGrandVideoPlayer();
+                closeTutorialVideoModal();
                 const search = document.getElementById('globalAppSearch');
                 if (search && (document.activeElement === search || search.value)) {
                     search.value = '';
@@ -3261,8 +3583,72 @@
         });
 
         function openTutorialVideoModal() {
-            // Grand player modal avec tutoriel MarvidFlow Studio
-            openGrandVideoPlayer('../01_Assets/Videos/17_design_tips_for_video_editors.mp4', 'Tutoriel MarvidFlow Studio — Guide & Prise en main', '16:9', '01:24');
+            const modal = document.getElementById('tutorialVideoModal');
+            const videoEl = document.getElementById('tutorialVideoEl');
+            if (!modal || !videoEl) return;
+            const tutorialSrc = '../01_Assets/Videos/17_design_tips_for_video_editors.mp4';
+            if (!videoEl.getAttribute('src')) {
+                videoEl.setAttribute('src', tutorialSrc);
+                videoEl.load();
+            }
+            modal.classList.add('open');
+            try {
+                videoEl.currentTime = 0;
+                const playPromise = videoEl.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(() => {});
+                }
+            } catch (e) {}
+        }
+
+        function closeTutorialVideoModal() {
+            const modal = document.getElementById('tutorialVideoModal');
+            const videoEl = document.getElementById('tutorialVideoEl');
+            if (videoEl) {
+                try {
+                    videoEl.pause();
+                    videoEl.removeAttribute('src');
+                    videoEl.load();
+                } catch (e) {}
+            }
+            if (modal) modal.classList.remove('open');
+        }
+
+        function openUserProfileModal() {
+            const modal = document.getElementById('userProfileModal');
+            if (!modal) return;
+            const listEl = document.getElementById('userNotificationsList');
+            const countEl = document.getElementById('userNotificationsCount');
+            const notifications = [];
+            if (topbarUpdateState && topbarUpdateState.status === 'available') {
+                notifications.push({
+                    title: topbarUpdateState.latestVersion ? `Mise à jour v${topbarUpdateState.latestVersion} disponible` : 'Mise à jour disponible',
+                    detail: 'Cliquez sur "Mettre à jour" en haut à droite pour l\'installer.'
+                });
+            }
+            if (countEl) countEl.textContent = String(notifications.length);
+            if (listEl) {
+                if (notifications.length === 0) {
+                    listEl.style.textAlign = 'center';
+                    listEl.style.padding = '16px';
+                    listEl.innerHTML = 'Aucune notification pour le moment.';
+                } else {
+                    listEl.style.textAlign = 'left';
+                    listEl.style.padding = '10px 12px';
+                    listEl.innerHTML = notifications.map(n => `
+                        <div style="padding: 8px 6px;">
+                            <div style="font-size: 12.5px; font-weight: 700; color: #ffffff;">${escapeHtml(n.title)}</div>
+                            <div style="font-size: 11.5px; color: #a1a1aa; margin-top: 2px;">${escapeHtml(n.detail)}</div>
+                        </div>
+                    `).join('');
+                }
+            }
+            modal.classList.add('open');
+        }
+
+        function closeUserProfileModal() {
+            const modal = document.getElementById('userProfileModal');
+            if (modal) modal.classList.remove('open');
         }
 
         // --- CENTRE D'AIDE ET SUPPORT DIRECT ---
@@ -3276,14 +3662,15 @@
             if (modal) modal.classList.remove('open');
         }
 
+        function openSupportGmail() {
+            closeHelpSupportModal();
+            showToast('Redirection vers Gmail...', '✉️');
+        }
+
         function handleSendSupportEmail(e) {
             if (e) e.preventDefault();
-            const subject = encodeURIComponent((document.getElementById('helpSupportSubject')?.value || 'Support MarvidFlow').trim());
-            const msg = encodeURIComponent((document.getElementById('helpSupportMessage')?.value || '').trim());
-            const mailtoUrl = `mailto:pro.ndarawfall@gmail.com?subject=${subject}&body=${msg}`;
-            window.location.href = mailtoUrl;
-            closeHelpSupportModal();
-            showToast('Ouverture de votre messagerie vers pro.ndarawfall@gmail.com !', '✉️');
+            window.open('https://mail.google.com/mail/?view=cm&fs=1&to=contact@marvid.com', '_blank', 'noopener,noreferrer');
+            openSupportGmail();
         }
 
         function handleGlobalSearch() {
@@ -3426,7 +3813,8 @@
             } else {
                 filteredChannels.forEach(c => {
                     const isSelected = currentCreationChannel && currentCreationChannel.id === c.id;
-                    const avatarStyle = c.avatar ? `background-image: url('../${c.avatar.replace(/^\.\.\//, '')}');` : '';
+                    const avatarSrc = formatAvatarSrc(c.avatar);
+                    const avatarStyle = avatarSrc ? `background-image: url('${avatarSrc}');` : '';
                     const fallbackInitial = c.name ? c.name.charAt(0).toUpperCase() : 'C';
 
                     let badgeBg = '#FF0000';
@@ -3507,9 +3895,10 @@
                     currentChannelId = found.id;
                     const avatarEl = document.getElementById('pickerCurrentAvatar');
                     if (avatarEl) {
-                        if (found.avatar) {
+                        const avatarSrc = formatAvatarSrc(found.avatar);
+                        if (avatarSrc) {
                             avatarEl.innerHTML = '';
-                            avatarEl.style.backgroundImage = `url('../${found.avatar.replace(/^\.\.\//, '')}')`;
+                            avatarEl.style.backgroundImage = `url('${avatarSrc}')`;
                         } else {
                             avatarEl.style.backgroundImage = '';
                             avatarEl.textContent = found.name.charAt(0).toUpperCase();
@@ -4291,8 +4680,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     nameEl.textContent = clientName;
                     badge.title = 'Client : ' + clientName;
 
-                    if (clientAvatarUrl) {
-                        imgEl.src = clientAvatarUrl.startsWith('/') ? clientAvatarUrl : ('/' + clientAvatarUrl);
+                    const formattedClientAvatar = formatAvatarSrc(clientAvatarUrl);
+                    if (formattedClientAvatar) {
+                        imgEl.src = formattedClientAvatar;
                         imgEl.style.display = 'block';
                         fallbackEl.style.display = 'none';
                     } else {
@@ -4346,8 +4736,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     nameEl.textContent = chName;
                     badge.title = 'Chaîne : ' + chName + (chPlatform ? ' (' + chPlatform + ')' : '');
 
-                    if (chAvatar) {
-                        imgEl.src = chAvatar.startsWith('/') ? chAvatar : ('/' + chAvatar);
+                    const formattedChAvatar = formatAvatarSrc(chAvatar);
+                    if (formattedChAvatar) {
+                        imgEl.src = formattedChAvatar;
                         imgEl.style.display = 'block';
                         fallbackEl.style.display = 'none';
                     } else {
@@ -5465,7 +5856,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             // Restauration du moteur IA préféré
             const savedAi = localStorage.getItem('vibeeditor_preferred_ai');
             if (savedAi && document.getElementById('selectAiEngine')) {
-                document.getElementById('selectAiEngine').value = savedAi;
+                const selEngine = document.getElementById('selectAiEngine');
+                const isValidAi = Array.from(selEngine.options).some(o => o.value === savedAi);
+                selEngine.value = isValidAi ? savedAi : 'kombo';
             }
             // Affichage des cartes de style avec Sans Template ("Libre") sélectionné par défaut
             renderStyleCards(DEFAULT_STYLES);
@@ -5658,15 +6051,10 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const btnRoadmap = document.getElementById('btnRoadmapTrigger');
             const btnRoadmapText = document.getElementById('btnRoadmapText');
             const btnRoadmapBadge = document.getElementById('btnRoadmapBadge');
-            const btnRoadmapIcon = document.getElementById('btnRoadmapIcon');
 
             if (btnRoadmap) {
                 btnRoadmap.disabled = true;
                 btnRoadmap.style.cursor = 'wait';
-                btnRoadmap.style.background = '#1e293b';
-                btnRoadmap.style.color = '#93c5fd';
-                btnRoadmap.style.border = '1.5px solid rgba(59, 130, 246, 0.7)';
-                if (btnRoadmapIcon) btnRoadmapIcon.textContent = '🧠';
                 if (btnRoadmapText) btnRoadmapText.textContent = "Réflexion IA en cours... Conception du scénario et découpage...";
                 if (btnRoadmapBadge) btnRoadmapBadge.style.display = 'none';
             }
@@ -5792,16 +6180,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     throw new Error(result.error || 'Erreur lors de la génération de la feuille de route.');
                 }
 
-                // Activer le bouton large de feuille de route avec mise en valeur visuelle
+                // Activer le bouton large « Valider le storyboard » (aurora animée via CSS)
                 if (btnRoadmap) {
                     btnRoadmap.disabled = false;
                     btnRoadmap.style.cursor = 'pointer';
-                    btnRoadmap.style.background = 'linear-gradient(135deg, rgba(37, 99, 235, 0.25), rgba(16, 185, 129, 0.2))';
-                    btnRoadmap.style.border = '1px solid rgba(59, 130, 246, 0.5)';
-                    btnRoadmap.style.color = '#ffffff';
-                    btnRoadmap.style.boxShadow = '0 0 25px rgba(37, 99, 235, 0.4)';
-                    if (btnRoadmapIcon) btnRoadmapIcon.textContent = '📄';
-                    if (btnRoadmapText) btnRoadmapText.textContent = 'Voir / Valider la Feuille de Route de Production';
+                    if (btnRoadmapText) btnRoadmapText.textContent = 'Valider le storyboard';
                     if (btnRoadmapBadge) {
                         btnRoadmapBadge.style.display = 'inline-block';
                         btnRoadmapBadge.textContent = 'Prête';
@@ -5823,7 +6206,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Créer la vidéo</span>`;
                 if (btnRoadmap) {
                     btnRoadmap.disabled = true;
-                    if (btnRoadmapText) btnRoadmapText.textContent = "Feuille de Route (Erreur lors de la génération)";
+                    if (btnRoadmapText) btnRoadmapText.textContent = "Valider le storyboard (Erreur lors de la génération)";
                 }
             }
         }
@@ -6074,8 +6457,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const fallbackEl = document.getElementById('detailChannelFallback');
             const avatarEl = document.getElementById('detailChannelAvatar');
 
-            if (channel.avatar) {
-                avatarEl.style.backgroundImage = `url('../${channel.avatar.replace(/^\.\.\//, '')}')`;
+            const channelAvatarSrc = formatAvatarSrc(channel.avatar);
+            if (channelAvatarSrc) {
+                avatarEl.style.backgroundImage = `url('${channelAvatarSrc}')`;
                 fallbackEl.style.display = 'none';
             } else {
                 avatarEl.style.backgroundImage = '';
@@ -6102,7 +6486,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 grid.innerHTML = `
                     <div style="grid-column: 1 / -1; padding: 48px; text-align: center; color: var(--text-muted); background: var(--bg-surface); border: 1px dashed var(--border-subtle); border-radius: var(--radius-md);">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 36px; height: 36px; margin-bottom: 8px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                        <h4 style="color:#ffffff; margin-bottom: 6px;">Aucune vidéo publiée pour cette chaîne</h4>
+                        <h4 style="color:#ffffff; margin-bottom: 6px;">Aucune vidéo créée pour cette chaîne</h4>
                         <p style="font-size: 12px; margin-bottom: 16px;">Générez votre première vidéo dédiée avec vos paramètres de marque.</p>
                         <button type="button" class="btn-create-video-head" onclick="openCreateVideoForCurrentDetailChannel()">+ Créer une Vidéo pour cette chaîne</button>
                     </div>
@@ -6258,9 +6642,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
             const avatarPreview = document.getElementById('editChannelAvatarPreview');
             const fallback = document.getElementById('editChannelAvatarFallback');
+            editChannelAvatarBase64 = null;
 
-            if (channel.avatar) {
-                avatarPreview.style.backgroundImage = `url('../${channel.avatar.replace(/^\.\.\//, '')}')`;
+            const channelAvatarSrc = formatAvatarSrc(channel.avatar);
+            if (channelAvatarSrc) {
+                avatarPreview.style.backgroundImage = `url('${channelAvatarSrc}')`;
                 fallback.style.display = 'none';
             } else {
                 avatarPreview.style.backgroundImage = '';
@@ -6279,16 +6665,133 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         function handleEditChannelAvatarSelected(e) {
             const file = e.target.files[0];
             if (!file) return;
-            const reader = new FileReader();
-            reader.onload = function(evt) {
-                editChannelAvatarBase64 = evt.target.result;
+            openAvatarCropper(file, (croppedBase64) => {
+                editChannelAvatarBase64 = croppedBase64;
                 const preview = document.getElementById('editChannelAvatarPreview');
                 const fallback = document.getElementById('editChannelAvatarFallback');
-                preview.style.backgroundImage = `url('${editChannelAvatarBase64}')`;
-                fallback.style.display = 'none';
+                if (preview) preview.style.backgroundImage = `url('${editChannelAvatarBase64}')`;
+                if (fallback) fallback.style.display = 'none';
+            });
+            e.target.value = '';
+        }
+
+        // --- MOTEUR DE RECADRAGE & ZOOM AVATAR ---
+        let _cropperImg = null;
+        let _cropperCallback = null;
+        let _cropperState = { scale: 1, baseScale: 1, x: 0, y: 0, dragging: false, startX: 0, startY: 0 };
+
+        function openAvatarCropper(file, callback) {
+            _cropperCallback = callback;
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                const img = new Image();
+                img.onload = () => {
+                    _cropperImg = img;
+                    const size = 240;
+                    const baseScale = Math.max(size / img.width, size / img.height);
+                    _cropperState = {
+                        scale: 1,
+                        baseScale: baseScale,
+                        x: 0,
+                        y: 0,
+                        dragging: false,
+                        startX: 0,
+                        startY: 0
+                    };
+                    const zoomInput = document.getElementById('avatarCropperZoom');
+                    if (zoomInput) zoomInput.value = '1';
+                    document.getElementById('avatarCropperModal').classList.add('open');
+                    drawAvatarCropper();
+                };
+                img.src = evt.target.result;
             };
             reader.readAsDataURL(file);
         }
+
+        function closeAvatarCropperModal() {
+            document.getElementById('avatarCropperModal').classList.remove('open');
+            _cropperImg = null;
+            _cropperCallback = null;
+        }
+
+        function drawAvatarCropper() {
+            const canvas = document.getElementById('avatarCropperCanvas');
+            if (!canvas || !_cropperImg) return;
+            const ctx = canvas.getContext('2d');
+            const size = 240;
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, size, size);
+
+            const effectiveScale = _cropperState.baseScale * _cropperState.scale;
+            const drawW = _cropperImg.width * effectiveScale;
+            const drawH = _cropperImg.height * effectiveScale;
+            const drawX = (size - drawW) / 2 + _cropperState.x;
+            const drawY = (size - drawH) / 2 + _cropperState.y;
+
+            ctx.drawImage(_cropperImg, drawX, drawY, drawW, drawH);
+        }
+
+        function confirmAvatarCropper() {
+            if (!_cropperImg || !_cropperCallback) return;
+            const exportSize = 512;
+            const ratio = exportSize / 240;
+            const exportCanvas = document.createElement('canvas');
+            exportCanvas.width = exportSize;
+            exportCanvas.height = exportSize;
+            const ctx = exportCanvas.getContext('2d');
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, exportSize, exportSize);
+
+            const effectiveScale = _cropperState.baseScale * _cropperState.scale * ratio;
+            const drawW = _cropperImg.width * effectiveScale;
+            const drawH = _cropperImg.height * effectiveScale;
+            const drawX = (exportSize - drawW) / 2 + (_cropperState.x * ratio);
+            const drawY = (exportSize - drawH) / 2 + (_cropperState.y * ratio);
+            ctx.drawImage(_cropperImg, drawX, drawY, drawW, drawH);
+
+            const resultBase64 = exportCanvas.toDataURL('image/png', 0.95);
+            const cb = _cropperCallback;
+            closeAvatarCropperModal();
+            cb(resultBase64);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const viewport = document.getElementById('avatarCropperViewport');
+            const zoomInput = document.getElementById('avatarCropperZoom');
+            if (viewport) {
+                viewport.addEventListener('pointerdown', (e) => {
+                    _cropperState.dragging = true;
+                    _cropperState.startX = e.clientX - _cropperState.x;
+                    _cropperState.startY = e.clientY - _cropperState.y;
+                    viewport.style.cursor = 'grabbing';
+                    viewport.setPointerCapture(e.pointerId);
+                });
+                viewport.addEventListener('pointermove', (e) => {
+                    if (!_cropperState.dragging) return;
+                    _cropperState.x = e.clientX - _cropperState.startX;
+                    _cropperState.y = e.clientY - _cropperState.startY;
+                    drawAvatarCropper();
+                });
+                viewport.addEventListener('pointerup', (e) => {
+                    _cropperState.dragging = false;
+                    viewport.style.cursor = 'grab';
+                    try { viewport.releasePointerCapture(e.pointerId); } catch(err) {}
+                });
+                viewport.addEventListener('wheel', (e) => {
+                    e.preventDefault();
+                    const delta = e.deltaY < 0 ? 0.08 : -0.08;
+                    _cropperState.scale = Math.min(3, Math.max(0.5, _cropperState.scale + delta));
+                    if (zoomInput) zoomInput.value = _cropperState.scale.toFixed(2);
+                    drawAvatarCropper();
+                }, { passive: false });
+            }
+            if (zoomInput) {
+                zoomInput.addEventListener('input', (e) => {
+                    _cropperState.scale = parseFloat(e.target.value) || 1;
+                    drawAvatarCropper();
+                });
+            }
+        });
 
         async function saveChannelSettingsModal() {
             const id = document.getElementById('editChannelId').value;
@@ -6324,18 +6827,32 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 channel.fontAccent = fAcc;
                 channel.fonts = [fPrim, fSec, fAcc].filter(Boolean).join(', ');
 
+                const hadNewAvatar = Boolean(editChannelAvatarBase64);
                 if (editChannelAvatarBase64) {
                     channel.avatar = editChannelAvatarBase64;
                     editChannelAvatarBase64 = null;
                 }
 
                 try {
-                    await fetch('/api/channels/update', {
+                    const res = await fetch('/api/channels/update', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(channel)
                     });
+                    if (res.ok) {
+                        const saved = await res.json();
+                        if (Array.isArray(saved.channels)) {
+                            const updated = saved.channels.find(c => c.id === id);
+                            if (updated) {
+                                Object.assign(channel, updated);
+                                if (hadNewAvatar && channel.avatar && !channel.avatar.startsWith('data:')) {
+                                    markAvatarUpdated(channel.avatar);
+                                }
+                            }
+                        }
+                    }
                 } catch (e) {}
+                try { localStorage.setItem(SNAPSHOT_KEY_CHANNELS, JSON.stringify(channelsCache)); } catch (e) {}
             }
 
             closeChannelSettingsModal();
@@ -6407,87 +6924,20 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         const API_KEY_GROQ = 'vibeeditor_api_key_groq';
         const API_KEY_OPENROUTER = 'vibeeditor_api_key_openrouter';
 
-        let detectedAgents = { claude: { installed: false }, agy: { installed: false } };
-
         let defaultKomboOrder = [
             { id: 'gemini', name: 'Google Gemini', desc: 'Modèle IA natif polyvalent', model: 'gemini-3.5-flash-lite', enabled: true },
             { id: 'groq', name: 'Groq Cloud AI', desc: 'Inférence éclair Qwen 3.8 & GPT-OSS 120B', model: 'qwen/qwen3.8-27b', enabled: true },
-            { id: 'openrouter', name: 'OpenRouter (Modèles Gratuits)', desc: 'Nemotron Reasoning, Flint, Ling', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', enabled: true },
-            { id: 'claude_cli', name: 'Claude Code CLI (Local)', desc: 'Agent local Anthropic', model: 'local', enabled: true },
-            { id: 'agy_cli', name: 'Antigravity CLI (Local)', desc: 'Agent local Google Antigravity', model: 'local', enabled: true }
+            { id: 'openrouter', name: 'OpenRouter (Modèles Gratuits)', desc: 'Nemotron Reasoning, Flint, Ling', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', enabled: true }
         ];
 
         let currentKomboOrder = [...defaultKomboOrder];
 
-        async function detectLocalAiAgentsUi(showToastMsg = false) {
-            const badgeClaude = document.getElementById('badgeClaudeStatus');
-            const badgeAgy = document.getElementById('badgeAgyStatus');
-            const textClaude = document.getElementById('versionClaudeText');
-            const textAgy = document.getElementById('versionAgyText');
-
-            if (badgeClaude) badgeClaude.textContent = 'Détection...';
-            if (badgeAgy) badgeAgy.textContent = 'Détection...';
-
-            try {
-                const res = await fetch('/api/ai/detect');
-                if (!res.ok) {
-                    throw new Error(`Serveur HTTP ${res.status}`);
-                }
-                const data = await res.json();
-                if (data.success && data.agents) {
-                    detectedAgents = data.agents;
-
-                    // Mise à jour Claude Code
-                    if (data.agents.claude && data.agents.claude.installed) {
-                        if (badgeClaude) {
-                            badgeClaude.className = 'agent-status-badge detected';
-                            badgeClaude.innerHTML = '🔵 Détecté (À tester)';
-                        }
-                        if (textClaude) textClaude.textContent = (data.agents.claude.version || 'Claude Code CLI') + ' • Cliquez sur ⚡ Tester ci-dessous';
-                    } else {
-                        if (badgeClaude) {
-                            badgeClaude.className = 'agent-status-badge not-detected';
-                            badgeClaude.innerHTML = '⚪ Non détecté';
-                        }
-                        if (textClaude) textClaude.textContent = 'Non installé dans le PATH';
-                    }
-
-                    // Mise à jour Antigravity
-                    if (data.agents.agy && data.agents.agy.installed) {
-                        if (badgeAgy) {
-                            badgeAgy.className = 'agent-status-badge detected';
-                            badgeAgy.innerHTML = '🔵 Détecté (À tester)';
-                        }
-                        const v = data.agents.agy.version || 'Antigravity CLI';
-                        if (textAgy) textAgy.textContent = (v.startsWith('Antigravity') ? v : `Antigravity ${v}`) + ' • Démarrage agent (~25-30s)';
-                    } else {
-                        if (badgeAgy) {
-                            badgeAgy.className = 'agent-status-badge not-detected';
-                            badgeAgy.innerHTML = '⚪ Non détecté';
-                        }
-                        if (textAgy) textAgy.textContent = 'Non installé dans le PATH';
-                    }
-
-                    renderKomboListUI();
-
-                    if (showToastMsg && typeof showToast === 'function') {
-                        const foundCount = (data.agents.claude.installed ? 1 : 0) + (data.agents.agy.installed ? 1 : 0);
-                        showToast(`${foundCount} agent(s) local/locaux détecté(s) !`);
-                    }
-                }
-            } catch (err) {
-                console.warn('Détection agents locaux non disponible:', err.message);
-                if (badgeClaude) {
-                    badgeClaude.className = 'agent-status-badge not-detected';
-                    badgeClaude.innerHTML = '⚠️ Redémarrer serveur';
-                }
-                if (textClaude) textClaude.textContent = 'Redémarrez le terminal serveur (node 07_Scripts/studio-server.cjs)';
-                if (badgeAgy) {
-                    badgeAgy.className = 'agent-status-badge not-detected';
-                    badgeAgy.innerHTML = '⚠️ Redémarrer serveur';
-                }
-                if (textAgy) textAgy.textContent = 'Pour charger les nouvelles routes API';
-            }
+        function sanitizeKomboOrder(list) {
+            if (!Array.isArray(list)) return null;
+            const removedAgents = ['claude_cli', 'agy_cli', 'claude', 'antigravity'];
+            const cleaned = list.filter(item => item && !removedAgents.includes(item.id));
+            if (cleaned.length === 0) return null;
+            return cleaned;
         }
 
         function renderKomboListUI() {
@@ -6530,17 +6980,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                             <option value="inclusionai/ling-3.2-flash:free" ${item.model === 'inclusionai/ling-3.2-flash:free' ? 'selected' : ''}>inclusionai/ling-3.2-flash:free (Flash)</option>
                         </select>
                     `;
-                } else if (item.id === 'claude_cli') {
-                    const isInst = detectedAgents.claude && detectedAgents.claude.installed;
-                    modelSelectHtml = `<span style="font-size: 11px; font-family:'JetBrains Mono',monospace; color: ${isInst ? '#38bdf8' : '#94a3b8'};">${isInst ? 'CLI Détecté' : 'Non détecté'}</span>`;
-                } else if (item.id === 'agy_cli') {
-                    const isInst = detectedAgents.agy && detectedAgents.agy.installed;
-                    modelSelectHtml = `<span style="font-size: 11px; font-family:'JetBrains Mono',monospace; color: ${isInst ? '#38bdf8' : '#94a3b8'};">${isInst ? 'CLI Détecté' : 'Non détecté'}</span>`;
                 }
 
                 card.innerHTML = `
                     <div class="kombo-left-group">
-                        <input type="checkbox" ${item.enabled ? 'checked' : ''} onchange="toggleKomboItem(${index})" style="accent-color: #3b82f6; width: 16px; height: 16px; cursor: pointer;" title="Activer / Désactiver ce modèle dans le Kombo">
+                        <input type="checkbox" ${item.enabled ? 'checked' : ''} onchange="toggleKomboItem(${index})" style="accent-color: #ffffff; width: 16px; height: 16px; cursor: pointer;" title="Activer / Désactiver ce modèle dans le Kombo">
                         <span class="kombo-priority-tag">${priorityLabel}</span>
                         <div class="kombo-name-block">
                             <span class="kombo-name">${item.name}</span>
@@ -6591,10 +7035,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
         async function testProviderQuick(providerId, btnEl) {
             const origHtml = btnEl ? btnEl.innerHTML : '';
-            const isLocalAgent = providerId === 'agy_cli' || providerId === 'claude_cli';
             if (btnEl) {
                 btnEl.disabled = true;
-                btnEl.innerHTML = isLocalAgent ? '<span>⏳ CLI (~25s)...</span>' : '<span>Test...</span>';
+                btnEl.innerHTML = '<span>Test...</span>';
             }
 
             try {
@@ -6612,37 +7055,23 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 const data = await res.json();
                 if (data.success) {
                     if (typeof showToast === 'function') showToast(`${item.name || providerId} : Connexion réussie (${data.latencyMs}ms) !`);
-                    if (btnEl) btnEl.innerHTML = `<span style="color:#34d399;">✓ ${data.latencyMs}ms</span>`;
-                    if (providerId === 'claude_cli') {
-                        const badge = document.getElementById('badgeClaudeStatus');
-                        if (badge) { badge.className = 'agent-status-badge detected'; badge.innerHTML = '🟢 Opérationnel'; }
-                    } else if (providerId === 'agy_cli') {
-                        const badge = document.getElementById('badgeAgyStatus');
-                        if (badge) { badge.className = 'agent-status-badge detected'; badge.innerHTML = '🟢 Opérationnel'; }
-                    }
+                    if (btnEl) btnEl.innerHTML = `<span style="color:#ffffff;">✓ ${data.latencyMs}ms</span>`;
                 } else {
                     const errStr = data.error || 'Erreur inconnue';
-                    if (providerId === 'claude_cli') {
-                        const badge = document.getElementById('badgeClaudeStatus');
-                        if (badge) { badge.className = 'agent-status-badge not-detected'; badge.innerHTML = '🔴 Échec test'; }
-                    } else if (providerId === 'agy_cli') {
-                        const badge = document.getElementById('badgeAgyStatus');
-                        if (badge) { badge.className = 'agent-status-badge not-detected'; badge.innerHTML = '🔴 Échec test'; }
-                    }
                     if (errStr.includes('blocked at the project level')) {
                         if (typeof showToast === 'function') showToast(`Groq : Modèle bloqué sur console.groq.com (Settings > Project limits)`, 'error');
-                        if (btnEl) btnEl.innerHTML = '<span style="color:#f87171;">Projet bloqué</span>';
+                        if (btnEl) btnEl.innerHTML = '<span style="color:#a1a1aa;">Projet bloqué</span>';
                     } else if (errStr.includes('401') || errStr.toLowerCase().includes('unauthorized')) {
                         if (typeof showToast === 'function') showToast(`${item.name || providerId} : Session ou clé non autorisée (401).`, 'error');
-                        if (btnEl) btnEl.innerHTML = '<span style="color:#f87171;">Auth requise (401)</span>';
+                        if (btnEl) btnEl.innerHTML = '<span style="color:#a1a1aa;">Auth requise (401)</span>';
                     } else {
                         if (typeof showToast === 'function') showToast(`${item.name || providerId} : Échec (${errStr.slice(0, 100)})`, 'error');
-                        if (btnEl) btnEl.innerHTML = '<span style="color:#f87171;">Échec</span>';
+                        if (btnEl) btnEl.innerHTML = '<span style="color:#a1a1aa;">Échec</span>';
                     }
                 }
             } catch (e) {
                 if (typeof showToast === 'function') showToast(`Erreur test ${providerId}: ${e.message}`, 'error');
-                if (btnEl) btnEl.innerHTML = '<span style="color:#f87171;">Erreur</span>';
+                if (btnEl) btnEl.innerHTML = '<span style="color:#a1a1aa;">Erreur</span>';
             } finally {
                 setTimeout(() => {
                     if (btnEl) {
@@ -6659,7 +7088,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             if (btn) btn.disabled = true;
             if (box) {
                 box.style.display = 'block';
-                box.innerHTML = '<div style="color:#60a5fa;">⚡ Lancement du test séquentiel du Kombo IA...</div>';
+                box.innerHTML = '<div style="color:#ffffff;">⚡ Lancement du test séquentiel du Kombo IA...</div>';
             }
 
             const activeItems = currentKomboOrder.filter(k => k.enabled);
@@ -6677,12 +7106,12 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     });
                     const data = await res.json();
                     if (data.success) {
-                        box.innerHTML += `<div style="color:#34d399;">  ✓ [${priorityText}] ${item.name} : ${data.latencyMs}ms - Réponse valide reçue</div>`;
+                        box.innerHTML += `<div style="color:#ffffff;">  ✓ [${priorityText}] ${item.name} : ${data.latencyMs}ms - Réponse valide reçue</div>`;
                     } else {
-                        box.innerHTML += `<div style="color:#f87171;">  ✗ [${priorityText}] ${item.name} : ${data.error || 'Erreur'}</div>`;
+                        box.innerHTML += `<div style="color:#a1a1aa;">  ✗ [${priorityText}] ${item.name} : ${data.error || 'Erreur'}</div>`;
                     }
                 } catch (e) {
-                    box.innerHTML += `<div style="color:#f87171;">  ✗ [${priorityText}] ${item.name} : ${e.message}</div>`;
+                    box.innerHTML += `<div style="color:#a1a1aa;">  ✗ [${priorityText}] ${item.name} : ${e.message}</div>`;
                 }
             }
 
@@ -6724,11 +7153,13 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             // Initialisation synchrone immédiate du Kombo IA
             try {
                 const savedKombo = localStorage.getItem('autoframe_ai_kombo_order');
-                if (savedKombo) currentKomboOrder = JSON.parse(savedKombo);
+                if (savedKombo) {
+                    const cleaned = sanitizeKomboOrder(JSON.parse(savedKombo));
+                    if (cleaned) currentKomboOrder = cleaned;
+                }
             } catch (e) {}
             normalizeKomboModels(currentKomboOrder);
             renderKomboListUI();
-            detectLocalAiAgentsUi(false);
             // 1. LocalStorage
             const savedTtsEngine = localStorage.getItem(PREF_KEY_TTS_ENGINE);
             if (savedTtsEngine && document.getElementById('prefTtsEngine')) document.getElementById('prefTtsEngine').value = savedTtsEngine;
@@ -6798,11 +7229,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                         localStorage.setItem(API_KEY_OPENROUTER, cfg.openrouter_api_key);
                     }
                     if (Array.isArray(cfg.ai_kombo_order) && cfg.ai_kombo_order.length > 0) {
-                        currentKomboOrder = cfg.ai_kombo_order;
+                        const cleaned = sanitizeKomboOrder(cfg.ai_kombo_order);
+                        if (cleaned) currentKomboOrder = cleaned;
                         normalizeKomboModels(currentKomboOrder);
                     }
                     renderKomboListUI();
-                    detectLocalAiAgentsUi(false);
 
                     if (cfg.gemini_model) {
                         setGeminiModelUI(cfg.gemini_model);
@@ -6983,7 +7414,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
         async function loadEdgeVoicesFromUi(voiceToSelect = null) {
             const statusEl = document.getElementById('edgeKeyStatus');
-            if (statusEl) statusEl.innerHTML = `<span style="color:#10b981;">⚡ Chargement des voix Edge TTS...</span>`;
+            if (statusEl) statusEl.innerHTML = `<span style="color:#ffffff;">⚡ Chargement des voix Edge TTS...</span>`;
 
             try {
                 const res = await fetch('/api/edge/voices');
@@ -7018,11 +7449,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     selectSettingsEdgeVoice(initialVoice);
                 }
                 if (statusEl) {
-                    statusEl.innerHTML = `<span style="color:#10b981;">✅ ${data.total || settingsEdgeRawList.length} voix Edge TTS disponibles (${data.frenchVoices ? data.frenchVoices.length : 0} françaises) — 100% Gratuit.</span>`;
+                    statusEl.innerHTML = `<span style="color:#ffffff;">✅ ${data.total || settingsEdgeRawList.length} voix Edge TTS disponibles (${data.frenchVoices ? data.frenchVoices.length : 0} françaises) — 100% Gratuit.</span>`;
                 }
             } catch (err) {
                 if (statusEl) {
-                    statusEl.innerHTML = `<span style="color:#ff4444;">⚠️ ${err.message}</span>`;
+                    statusEl.innerHTML = `<span style="color:#a1a1aa;">⚠️ ${err.message}</span>`;
                 }
             }
         }
@@ -7053,7 +7484,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             if (!key) {
                 if (statusEl) {
                     statusEl.innerHTML = `
-                        <span style="color:#ff4444;">Veuillez renseigner votre clé API ElevenLabs ci-dessus d'abord.</span>
+                        <span style="color:#a1a1aa;">Veuillez renseigner votre clé API ElevenLabs ci-dessus d'abord.</span>
                     `;
                 }
                 return;
@@ -7065,7 +7496,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         async function loadVoices(key, voiceToSelect = null) {
             const statusEl = document.getElementById('elevenlabsKeyStatus');
             const selectEl = document.getElementById('elevenlabsVoiceId');
-            if (statusEl) statusEl.innerHTML = `<span style="color:#ffbb00;">⏳ Chargement de vos voix ElevenLabs...</span>`;
+            if (statusEl) statusEl.innerHTML = `<span style="color:#a1a1aa;">⏳ Chargement de vos voix ElevenLabs...</span>`;
 
             try {
                 let data = null;
@@ -7132,13 +7563,13 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
                 if (statusEl) {
                     statusEl.innerHTML = `
-                        <span style="color:#10b981;">✅ ${data.total} voix disponibles (${data.customVoices ? data.customVoices.length : 0} personnalisées).</span>
+                        <span style="color:#ffffff;">✅ ${data.total} voix disponibles (${data.customVoices ? data.customVoices.length : 0} personnalisées).</span>
                     `;
                 }
             } catch (err) {
                 if (statusEl) {
                     statusEl.innerHTML = `
-                        <span style="color:#ff4444;">❌ ${err.message || 'Impossible de joindre l\\\'API ElevenLabs.'}</span>
+                        <span style="color:#a1a1aa;">❌ ${err.message || 'Impossible de joindre l\\\'API ElevenLabs.'}</span>
                     `;
                 }
             }
@@ -7191,12 +7622,12 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                         const creditsBadge = document.getElementById('elevenlabsCreditsBadge');
                         if (creditsBadge) {
                             creditsBadge.textContent = `${remaining.toLocaleString('fr-FR')} / ${limit.toLocaleString('fr-FR')} car. (${percent}%)`;
-                            creditsBadge.style.color = percent < 15 ? '#ff4444' : (percent < 40 ? '#ffbb00' : '#10b981');
+                            creditsBadge.style.color = percent < 15 ? '#a1a1aa' : '#ffffff';
                         }
                         const bar = document.getElementById('elevenlabsProgressBar');
                         if (bar) {
                             bar.style.width = `${percent}%`;
-                            bar.style.background = percent < 15 ? '#ff4444' : (percent < 40 ? '#ffbb00' : '#10b981');
+                            bar.style.background = percent < 15 ? '#a1a1aa' : '#ffffff';
                         }
                         const tierText = document.getElementById('elevenlabsTierText');
                         if (tierText) {
@@ -7281,7 +7712,8 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 document.getElementById('sec-general'),
                 document.getElementById('sec-voice'),
                 document.getElementById('sec-api'),
-                document.getElementById('sec-render')
+                document.getElementById('sec-render'),
+                document.getElementById('sec-downloads')
             ].filter(Boolean);
 
             if (sections.length === 0) return;
@@ -7290,10 +7722,10 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const scrollHeight = mainEl.scrollHeight || document.documentElement.scrollHeight || 0;
             const clientHeight = mainEl.clientHeight || window.innerHeight || 0;
 
-            // Détection du bas de page : active immédiatement la dernière section (Moteur de Rendu)
+            // Détection du bas de page : active immédiatement la dernière section.
             if (scrollTop + clientHeight >= scrollHeight - 70) {
                 document.querySelectorAll('.settings-sidebar .sidebar-link').forEach(link => {
-                    link.classList.toggle('active', link.getAttribute('href') === '#sec-render');
+                    link.classList.toggle('active', link.getAttribute('href') === '#sec-downloads');
                 });
                 return;
             }
@@ -7411,10 +7843,14 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             }
 
             const toast = document.getElementById('toast');
-            toast.classList.add('show');
-            setTimeout(() => {
-                toast.classList.remove('show');
-            }, 2600);
+            if (toast) {
+                toast.classList.add('show');
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                }, 2600);
+            } else if (typeof showToast === 'function') {
+                showToast('Paramètres enregistrés avec succès !');
+            }
         }
 
         async function testCoverrConnection() {
@@ -7425,7 +7861,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             if (!key) {
                 if (statusEl) {
                     statusEl.style.display = 'flex';
-                    statusEl.style.color = '#ef4444';
+                    statusEl.style.color = '#a1a1aa';
                     statusEl.innerHTML = `<svg class="icon" style="width:14px; height:14px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> <span>Veuillez d'abord saisir une clé API Coverr.</span>`;
                 }
                 return;
@@ -7473,19 +7909,19 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
                 if (data.valid) {
                     if (statusEl) {
-                        statusEl.style.color = '#10b981';
+                        statusEl.style.color = '#ffffff';
                         statusEl.innerHTML = `<svg class="icon" style="width:14px; height:14px;" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg> <span>Connexion réussie ! Clé Coverr.co valide (${data.totalAvailable || 0} vidéos accessibles).</span>`;
                     }
                     localStorage.setItem(API_KEY_COVERR, key);
                 } else {
                     if (statusEl) {
-                        statusEl.style.color = '#ef4444';
+                        statusEl.style.color = '#a1a1aa';
                         statusEl.innerHTML = `<svg class="icon" style="width:14px; height:14px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg> <span>${data.error || 'Clé Coverr invalide.'}</span>`;
                     }
                 }
             } catch (err) {
                 if (statusEl) {
-                    statusEl.style.color = '#ef4444';
+                    statusEl.style.color = '#a1a1aa';
                     statusEl.innerHTML = `<svg class="icon" style="width:14px; height:14px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg> <span>Erreur de test : ${err.message}</span>`;
                 }
             }
@@ -7543,166 +7979,144 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         window.runVoiceTest = testVoiceGeneration;
         function runVoiceTest() { return testVoiceGeneration(); }
     // ── Test All API Keys ────────────────────────────────────────────────────
-    async function testAllApiKeys() {
+    let apiTestConsoleTimer = null;
+    let apiTestConsoleRunId = 0;
+
+    function clearApiTestPanel() {
+      apiTestConsoleRunId++;
+      clearTimeout(apiTestConsoleTimer);
+      apiTestConsoleTimer = null;
+      const panel = document.getElementById('apiTestConsole');
+      const log = document.getElementById('apiTestConsoleLog');
+      if (panel) panel.style.display = 'none';
+      if (log) log.replaceChildren();
       const btn = document.getElementById('btnTestAllApis');
-      if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳</span> Test en cours...'; }
-
-      const tests = [
-        {
-          label: 'ElevenLabs',
-          fieldId: 'apiKeyElevenlabs',
-          test: async (key) => {
-            if (!key) return null;
-            const r = await fetch('https://api.elevenlabs.io/v1/voices', {
-              headers: { 'xi-api-key': key }
-            });
-            return r.ok;
-          }
-        },
-        {
-          label: 'Google AI',
-          fieldId: 'apiKeyGoogle',
-          test: async (key) => {
-            if (!key) return null;
-            const r = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models?key=${key}`
-            );
-            return r.ok;
-          }
-        },
-        {
-          label: 'Pixabay',
-          fieldId: 'apiKeyPixabay',
-          test: async (key) => {
-            if (!key) return null;
-            const r = await fetch(
-              `https://pixabay.com/api/?key=${key}&q=nature&per_page=3`
-            );
-            return r.ok;
-          }
-        },
-        {
-          label: 'Coverr',
-          fieldId: 'apiKeyCoverr',
-          test: async (key) => {
-            if (!key) return null;
-            // 1. Essai prioritaire via proxy local (contourne tout blocage CORS)
-            try {
-              const res = await fetch('/api/coverr/test', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ key })
-              });
-              if (res.ok) {
-                const data = await res.json();
-                if (data.valid === true) return true;
-              }
-            } catch (e) {}
-
-            // 2. Fallback direct avec le bon format Authorization: Bearer
-            try {
-              const direct = await fetch('https://api.coverr.co/videos?query=nature&page_size=1&urls=true', {
-                headers: { 'Authorization': `Bearer ${key}` }
-              });
-              return direct.ok;
-            } catch (e) {
-              return false;
-            }
-          }
-        },
-        {
-          label: 'Brandfetch',
-          fieldId: 'apiKeyBrandfetch',
-          test: async (key) => {
-            if (!key) return null;
-            const r = await fetch('https://api.brandfetch.io/v2/brands/apple.com', {
-              headers: { 'Authorization': `Bearer ${key}` }
-            });
-            return r.ok;
-          }
-        },
-        {
-          label: 'BgRemove (Clipdrop)',
-          fieldId: 'apiKeyBgRemove',
-          test: async (key) => {
-            if (!key) return null;
-            try {
-              const fd = new FormData();
-              const r = await fetch('https://clipdrop-api.co/remove-background/v1', {
-                method: 'POST',
-                headers: { 'x-api-key': key },
-                body: fd
-              });
-              return r.status !== 401 && r.status !== 403;
-            } catch { return false; }
-          }
-        },
-        {
-          label: 'Sketchfab',
-          fieldId: 'apiKeySketchfab',
-          test: async (key) => {
-            if (!key) return null;
-            const r = await fetch('https://api.sketchfab.com/v3/me', {
-              headers: { 'Authorization': `Token ${key}` }
-            });
-            return r.ok;
-          }
-        }
-      ];
-
-      // Nettoyage des anciens badges de test
-      document.querySelectorAll('.api-test-badge').forEach(el => el.remove());
-
-      for (const t of tests) {
-        const field = document.getElementById(t.fieldId);
-        if (!field) continue;
-        const key = field.value.trim();
-
-        // Trouver le conteneur du titre du label pour placer l'icône DIRECTEMENT À CÔTÉ DU NOM
-        const formRow = field.closest('.form-row');
-        const labelTitle = formRow ? (formRow.querySelector('.form-label span') || formRow.querySelector('.form-label')) : field.parentElement;
-
-        const badge = document.createElement('span');
-        badge.className = 'api-test-badge';
-        badge.style.cssText = 'margin-left: 8px; font-size: 15px; vertical-align: middle; transition: opacity 0.5s ease; display: inline-flex; align-items: center;';
-        badge.textContent = '⏳';
-        badge.title = `Test en cours pour ${t.label}...`;
-        
-        if (labelTitle) {
-          labelTitle.appendChild(badge);
-        } else {
-          field.parentElement.appendChild(badge);
-        }
-
-        let result = null;
-        try { result = await t.test(key); } catch { result = false; }
-
-        if (result === null) {
-          badge.textContent = '⬜';
-          badge.title = `${t.label} : clé vide`;
-        } else if (result === true) {
-          badge.textContent = '✅';
-          badge.title = `${t.label} : clé valide et fonctionnelle !`;
-          badge.style.color = '#22c55e';
-          // Disparaît au bout de 4 secondes
-          setTimeout(() => {
-            badge.style.opacity = '0';
-            setTimeout(() => badge.remove(), 500);
-          }, 4000);
-        } else {
-          badge.textContent = '❌';
-          badge.title = `${t.label} : échec du test ou clé invalide`;
-          badge.style.color = '#ef4444';
-        }
-
-        await new Promise(r => setTimeout(r, 250));
-      }
-
       if (btn) {
         btn.disabled = false;
         btn.innerHTML = '<span>🔑</span> Tester toutes les clés API';
       }
     }
+
+    async function getApiTestResponse(response, key) {
+      let rawBody = '';
+      try { rawBody = await response.text(); } catch (e) {}
+      let body = null;
+      try { body = rawBody ? JSON.parse(rawBody) : null; } catch (e) {}
+      let detail = body?.error?.message || body?.error_description || body?.message || body?.error || '';
+      if (Array.isArray(body?.errors) && body.errors.length) {
+        detail = body.errors[0]?.message || body.errors[0]?.error || detail;
+      }
+      if (typeof detail !== 'string') detail = '';
+      detail = detail.replaceAll(key, '[clé masquée]').replace(/\s+/g, ' ').trim().slice(0, 180);
+
+      if (response.ok) {
+        return { state: 'success', message: `Connexion réussie (HTTP ${response.status}). La clé a été acceptée.` };
+      }
+      if (response.status === 401) detail = detail || 'Clé invalide, expirée ou mal transmise.';
+      else if (response.status === 403) detail = detail || 'Accès refusé : vérifie les droits associés à cette clé.';
+      else if (response.status === 429) detail = detail || 'Limite de requêtes ou quota atteint.';
+      else if (response.status >= 500) detail = detail || 'Le service distant rencontre un problème.';
+      else detail = detail || response.statusText || 'La requête a été refusée.';
+      return { state: 'error', message: `Échec HTTP ${response.status} — ${detail}` };
+    }
+
+    function createApiTestLogEntry(label) {
+      const entry = document.createElement('div');
+      entry.className = 'api-test-entry is-pending';
+      const state = document.createElement('span');
+      state.className = 'api-test-entry-status';
+      state.textContent = 'TEST';
+      const content = document.createElement('div');
+      content.className = 'api-test-entry-content';
+      const title = document.createElement('p');
+      title.className = 'api-test-entry-title';
+      title.textContent = label;
+      const message = document.createElement('p');
+      message.className = 'api-test-entry-message';
+      message.textContent = 'Vérification de la connexion…';
+      content.append(title, message);
+      entry.append(state, content);
+      return { entry, state, message };
+    }
+
+    async function testAllApiKeys() {
+      const btn = document.getElementById('btnTestAllApis');
+      const panel = document.getElementById('apiTestConsole');
+      const log = document.getElementById('apiTestConsoleLog');
+      if (!panel || !log) return;
+
+      clearTimeout(apiTestConsoleTimer);
+      const runId = ++apiTestConsoleRunId;
+      log.replaceChildren();
+      panel.style.display = 'block';
+      if (btn) { btn.disabled = true; btn.textContent = 'Tests en cours…'; }
+
+      const tests = [
+        { label: 'Google AI Studio · Gemini', fieldId: 'apiKeyGoogle', test: async key => getApiTestResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`), key) },
+        { label: 'Groq Cloud', fieldId: 'apiKeyGroq', test: async key => getApiTestResponse(await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${key}` } }), key) },
+        { label: 'OpenRouter', fieldId: 'apiKeyOpenrouter', test: async key => getApiTestResponse(await fetch('https://openrouter.ai/api/v1/models', { headers: { Authorization: `Bearer ${key}` } }), key) },
+        { label: 'ElevenLabs · Voix off', fieldId: 'apiKeyElevenlabs', test: async key => getApiTestResponse(await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': key } }), key) },
+        { label: 'Pixabay · Images et vidéos', fieldId: 'apiKeyPixabay', test: async key => getApiTestResponse(await fetch(`https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=nature&per_page=3`), key) },
+        {
+          label: 'Coverr · Vidéos', fieldId: 'apiKeyCoverr', test: async key => {
+            try {
+              const proxy = await fetch('/api/coverr/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+              if (proxy.ok) {
+                const data = await proxy.json();
+                if (data.valid === true) return { state: 'success', message: 'Connexion réussie via le serveur local. La clé a été acceptée.' };
+              }
+            } catch (e) {}
+            const direct = await fetch('https://api.coverr.co/videos?query=nature&page_size=1&urls=true', { headers: { Authorization: `Bearer ${key}` } });
+            return getApiTestResponse(direct, key);
+          }
+        },
+        { label: 'Brandfetch · Logos', fieldId: 'apiKeyBrandfetch', test: async key => getApiTestResponse(await fetch('https://api.brandfetch.io/v2/brands/apple.com', { headers: { Authorization: `Bearer ${key}` } }), key) },
+        { label: 'Clipdrop · Détourage', fieldId: 'apiKeyBgRemove', test: async () => ({ state: 'skipped', message: 'Test automatique indisponible : ce service exige une image. Aucun fichier ne sera envoyé pendant une simple vérification.' }) },
+        { label: 'Sketchfab · Modèles 3D', fieldId: 'apiKeySketchfab', test: async key => getApiTestResponse(await fetch('https://api.sketchfab.com/v3/me', { headers: { Authorization: `Token ${key}` } }), key) }
+      ];
+
+      try {
+        for (const test of tests) {
+          if (runId !== apiTestConsoleRunId || currentView !== 'settings') return;
+          const field = document.getElementById(test.fieldId);
+          if (!field) continue;
+          const key = field.value.trim();
+          const row = createApiTestLogEntry(test.label);
+          log.prepend(row.entry);
+          log.scrollTop = 0;
+
+          let result;
+          if (!key) {
+            result = { state: 'skipped', message: 'Aucune clé renseignée, aucun appel envoyé.' };
+          } else {
+            try {
+              result = await test.test(key);
+            } catch (error) {
+              const reason = error instanceof TypeError
+                ? 'Connexion impossible : vérifie Internet et les autorisations réseau du service (CORS).'
+                : (error?.message || 'Erreur inattendue pendant la requête.').replaceAll(key, '[clé masquée]').slice(0, 180);
+              result = { state: 'error', message: reason };
+            }
+          }
+
+          if (runId !== apiTestConsoleRunId) return;
+          row.entry.className = `api-test-entry is-${result.state}`;
+          row.state.textContent = result.state === 'success' ? 'OK' : (result.state === 'skipped' ? 'IGNORÉ' : 'ERREUR');
+          row.message.textContent = result.message;
+          await new Promise(resolve => setTimeout(resolve, 180));
+        }
+      } finally {
+        if (runId === apiTestConsoleRunId) {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<span>🔑</span> Tester toutes les clés API';
+          }
+          apiTestConsoleTimer = setTimeout(clearApiTestPanel, 30000);
+        }
+      }
+    }
+
+    window.addEventListener('pagehide', clearApiTestPanel, { once: true });
 
     // Grille rouge interactive au survol du card Studio
     (function initStudioCardGridHover() {

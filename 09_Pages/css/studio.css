@@ -429,6 +429,77 @@
             color: #fff;
         }
 
+        .render-cancel-modal {
+            width: min(440px, calc(100vw - 32px));
+            padding: 28px;
+            text-align: center;
+        }
+
+        .render-cancel-icon {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto 16px;
+            display: grid;
+            place-items: center;
+            color: #f87171;
+            background: rgba(220, 38, 38, 0.12);
+            border: 1px solid rgba(248, 113, 113, 0.28);
+            border-radius: 14px;
+        }
+
+        .render-cancel-icon svg {
+            width: 23px;
+            height: 23px;
+        }
+
+        .render-cancel-modal h3 {
+            margin-bottom: 8px;
+            color: var(--text-primary);
+            font-size: 17px;
+            font-weight: 700;
+        }
+
+        .render-cancel-modal p {
+            margin: 0 auto 22px;
+            max-width: 340px;
+            color: var(--text-secondary);
+            font-size: 13px;
+            line-height: 1.55;
+        }
+
+        .render-cancel-actions {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .render-cancel-actions button {
+            min-height: 38px;
+            padding: 8px 15px;
+            font-size: 12px;
+        }
+
+        .btn-confirm-render-cancel {
+            border: 1px solid #b91c1c;
+            border-radius: var(--radius-sm);
+            background: #991b1b;
+            color: #fff;
+            font: inherit;
+            font-weight: 650;
+            cursor: pointer;
+            transition: var(--transition-smooth);
+        }
+
+        .btn-confirm-render-cancel:hover:not(:disabled) {
+            background: #b91c1c;
+            border-color: #dc2626;
+        }
+
+        .btn-confirm-render-cancel:disabled {
+            cursor: wait;
+            opacity: 0.65;
+        }
+
         .item-meta {
             font-size: 11px;
             color: var(--text-muted);

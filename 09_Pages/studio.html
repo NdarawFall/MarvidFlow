@@ -114,8 +114,8 @@
 
             </div>
 
-            <!-- TIMELINE RÉTRACTABLE EN BAS -->
-            <footer class="timeline-container" id="timelineContainer">
+            <!-- TIMELINE RÉTRACTABLE EN BAS (Masqué par défaut) -->
+            <footer class="timeline-container collapsed" id="timelineContainer">
                 <div class="timeline-header-bar" id="timelineHeaderBar">
                     <div class="timeline-header-left">
                         <svg class="icon" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
@@ -124,7 +124,7 @@
                         <span class="frame-counter" id="frameCounter">Frame 0 / 0</span>
                     </div>
                     <button class="btn-icon" id="btnToggleTimeline" style="width:26px; height:26px;" title="Rétracter/Déplier la timeline">
-                        <svg class="icon" id="timelineChevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        <svg class="icon" id="timelineChevron" viewBox="0 0 24 24" style="transform: rotate(180deg);"><polyline points="6 9 12 15 18 9"></polyline></svg>
                     </button>
                 </div>
 
@@ -397,6 +397,20 @@
                 <button type="button" id="btnExecuteDeleteVideo" style="background: #dc2626; color: #ffffff; border: 1px solid #ef4444; font-size: 13px; font-weight: 600; padding: 9px 20px; border-radius: var(--radius-sm); cursor: pointer; transition: var(--transition-smooth);" onclick="executeConfirmedDelete()">
                     Supprimer définitivement
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-backdrop" id="renderCancelModal" role="presentation">
+        <div class="modal-box render-cancel-modal" role="dialog" aria-modal="true" aria-labelledby="renderCancelTitle" aria-describedby="renderCancelDescription">
+            <div class="render-cancel-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><rect x="9" y="9" width="6" height="6" rx="1"></rect></svg>
+            </div>
+            <h3 id="renderCancelTitle">Arrêter le rendu ?</h3>
+            <p id="renderCancelDescription">Le rendu sera interrompu et le fichier vidéo incomplet sera supprimé.</p>
+            <div class="render-cancel-actions">
+                <button type="button" class="btn-toggle" onclick="closeRenderCancelModal()">Continuer le rendu</button>
+                <button type="button" class="btn-confirm-render-cancel" id="btnConfirmRenderCancel" onclick="confirmCancelRender()">Arrêter le rendu</button>
             </div>
         </div>
     </div>

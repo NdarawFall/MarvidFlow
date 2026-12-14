@@ -95,6 +95,8 @@
         const renderPercentText = document.getElementById('renderPercentText');
         const renderStatusTitle = document.getElementById('renderStatusTitle');
         const renderDetailText = document.getElementById('renderDetailText');
+        const renderCancelModal = document.getElementById('renderCancelModal');
+        const btnConfirmRenderCancel = document.getElementById('btnConfirmRenderCancel');
 
         // --- 3. ZERO BARRE NOIRE : LE CADRE ET LA VIDÉO NE FONT QU'UN ---
         function adaptViewerScale() {
@@ -1005,6 +1007,18 @@
             });
         }
 
+        if (renderCancelModal) {
+            renderCancelModal.addEventListener('click', (e) => {
+                if (e.target === renderCancelModal) closeRenderCancelModal();
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && renderCancelModal?.classList.contains('open')) {
+                closeRenderCancelModal();
+            }
+        });
+
         // --- 7b. GESTION DU CHAT DE MODIFICATION IA AVEC HISTORIQUE PERSISTANT ---
         const modifyingVideosSet = new Set();
         let currentGeminiModelName = localStorage.getItem('vibeeditor_pref_gemini_model') || 'gemini-3.5-flash-lite';
@@ -1823,10 +1837,12 @@
 
         // --- 10. DÉCLENCHEMENT DU RENDU MP4 ---
         let renderPollInterval = null;
+        let renderCancellationPending = false;
 
         btnTriggerRender.addEventListener('click', async () => {
             const fileName = activeVideoPath.split('/').pop();
             btnTriggerRender.disabled = true;
+            renderCancellationPending = false;
             btnTriggerRender.innerHTML = `<span>⏳ Rendu en cours...</span>`;
             renderProgressBox.classList.add('active');
             renderProgressBar.style.width = '10%';
@@ -1885,6 +1901,11 @@
 
         function resetRenderUI() {
             btnTriggerRender.disabled = false;
+            renderCancellationPending = false;
+            if (btnConfirmRenderCancel) {
+                btnConfirmRenderCancel.disabled = false;
+                btnConfirmRenderCancel.textContent = 'Arrêter le rendu';
+            }
             btnTriggerRender.innerHTML = `
                 <svg class="icon" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
                 <span>Lancer le Rendu MP4</span>
@@ -2026,23 +2047,47 @@
             }
         }
 
-        async function cancelCurrentRender() {
-            if (!confirm('Voulez-vous vraiment interrompre le rendu en cours ?')) return;
+        function cancelCurrentRender() {
+            if (!renderProgressBox?.classList.contains('active')) return;
+            renderCancelModal?.classList.add('open');
+        }
+
+        function closeRenderCancelModal() {
+            if (renderCancellationPending) return;
+            renderCancelModal?.classList.remove('open');
+        }
+
+        async function confirmCancelRender() {
+            if (renderCancellationPending) return;
+            renderCancellationPending = true;
+            if (btnConfirmRenderCancel) {
+                btnConfirmRenderCancel.disabled = true;
+                btnConfirmRenderCancel.textContent = 'Arrêt en cours…';
+            }
 
             try {
                 const res = await fetch('/api/cancel-render', { method: 'POST' });
                 const data = await res.json();
                 if (res.ok) {
-                    showToast('⛔ Rendu arrêté avec succès');
-                    clearInterval(renderPollInterval);
-                    renderStatusTitle.textContent = 'Rendu arrêté';
-                    renderDetailText.textContent = 'Le processus a été annulé.';
-                    resetRenderUI();
+                    renderCancelModal?.classList.remove('open');
+                    renderStatusTitle.textContent = 'Annulation du rendu…';
+                    renderDetailText.textContent = 'Arrêt du moteur et suppression du fichier incomplet…';
+                    showToast('Arrêt du rendu demandé');
                 } else {
-                    alert(data.error || 'Impossible d\'arrêter le rendu');
+                    renderCancellationPending = false;
+                    if (btnConfirmRenderCancel) {
+                        btnConfirmRenderCancel.disabled = false;
+                        btnConfirmRenderCancel.textContent = 'Arrêter le rendu';
+                    }
+                    showToast(data.error || 'Impossible d’arrêter le rendu', '⚠️');
                 }
             } catch (err) {
-                alert('Erreur réseau lors de l\'annulation');
+                renderCancellationPending = false;
+                if (btnConfirmRenderCancel) {
+                    btnConfirmRenderCancel.disabled = false;
+                    btnConfirmRenderCancel.textContent = 'Arrêter le rendu';
+                }
+                showToast('Erreur réseau lors de l’annulation', '⚠️');
             }
         }
 
