@@ -23,7 +23,8 @@ const https = require('https');
 const footballLogos = require('football-logos');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const FOOTBALL_LOGOS_DIR = path.join(ROOT_DIR, '01_Assets', 'Logos', 'Football');
+const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
+const FOOTBALL_LOGOS_DIR = path.join(USER_DATA_DIR, '01_Assets', 'Logos', 'Football');
 
 // S'assure que le dossier de destination existe
 if (!fs.existsSync(FOOTBALL_LOGOS_DIR)) {
@@ -204,7 +205,7 @@ async function fetchFootballLogo(query, options = {}) {
                 slug: match.slug,
                 country: match.country,
                 localPath: destPath,
-                relPath: path.relative(ROOT_DIR, destPath).replace(/\\/g, '/'),
+                relPath: path.relative(USER_DATA_DIR, destPath).replace(/\\/g, '/'),
                 url: resolved.url,
                 fromCache: true,
                 size: stats.size
@@ -221,7 +222,7 @@ async function fetchFootballLogo(query, options = {}) {
         slug: match.slug,
         country: match.country,
         localPath: destPath,
-        relPath: path.relative(ROOT_DIR, destPath).replace(/\\/g, '/'),
+        relPath: path.relative(USER_DATA_DIR, destPath).replace(/\\/g, '/'),
         url: resolved.url,
         fromCache: false,
         size: stats.size

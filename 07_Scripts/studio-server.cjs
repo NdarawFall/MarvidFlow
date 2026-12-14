@@ -55,6 +55,9 @@ const activeCreationJobs = new Map();
 // En mode bureau / packagé : utilise le dossier utilisateur (ex: Documents/AutoFrame ou AppData)
 // En mode dev local : utilise le dossier racine du projet
 const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
+const CHANNELS_FILE = process.env.VIBE_USER_DATA
+    ? path.join(USER_DATA_DIR, 'channels.json')
+    : path.join(ROOT_DIR, '07_Scripts', 'channels.json');
 
 // Initialiser les dossiers de données utilisateur essentiels
 ['Clients', '03_Chaines', '04_Videos', '08_Rendus'].forEach(folder => {
@@ -63,6 +66,44 @@ const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
         try { fs.mkdirSync(full, { recursive: true }); } catch (e) {}
     }
 });
+
+if (process.env.VIBE_USER_DATA && !fs.existsSync(CHANNELS_FILE)) {
+    const legacyChannelsFile = path.join(ROOT_DIR, '07_Scripts', 'channels.json');
+    try {
+        if (fs.existsSync(legacyChannelsFile)) fs.copyFileSync(legacyChannelsFile, CHANNELS_FILE);
+        else fs.writeFileSync(CHANNELS_FILE, '[]', 'utf8');
+    } catch (e) {
+        console.error('Impossible d’initialiser le registre local des chaînes :', e.message);
+    }
+}
+
+function resolveUserDataPath(relativePath) {
+    const base = path.resolve(USER_DATA_DIR);
+    const resolved = path.resolve(base, String(relativePath || ''));
+    if (resolved !== base && !resolved.startsWith(base + path.sep)) {
+        throw new Error('Chemin interdit hors du dossier de données utilisateur.');
+    }
+    return resolved;
+}
+
+function removeUnfinishedVideoDraft(relativePath) {
+    try {
+        const draftPath = resolveUserDataPath(relativePath);
+        if (!fs.existsSync(draftPath) || !fs.statSync(draftPath).isFile()) return;
+        const content = fs.readFileSync(draftPath, 'utf8');
+        const checkpointPath = draftPath.replace(/\.html$/i, '') + '.checkpoint.json';
+        let checkpointCompleted = false;
+        try {
+            const checkpoint = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
+            checkpointCompleted = checkpoint.status === 'completed' && Number(checkpoint.progress) === 100;
+        } catch (_) {}
+        if (!checkpointCompleted || content.includes('STATUT TEMPORAIRE : CRÉATION EN COURS PAR L\'IA')) {
+            fs.unlinkSync(draftPath);
+        }
+    } catch (e) {
+        console.warn('Nettoyage du brouillon vidéo impossible :', e.message);
+    }
+}
 
 function getResolvedConfigPath() {
     if (process.env.VIBE_USER_DATA) {
@@ -844,9 +885,9 @@ const server = http.createServer(async (req, res) => {
     // 1. API pour lister les fichiers des dossiers
     if (cleanUrl === '/api/files' && req.method === 'GET') {
         const chainesDir = path.join(USER_DATA_DIR, '03_Chaines');
-        const videosDir = path.join(ROOT_DIR, '04_Videos');
-        const rendusDir = path.join(ROOT_DIR, '08_Rendus');
-        const channelsPath = path.join(ROOT_DIR, '07_Scripts', 'channels.json');
+        const videosDir = path.join(USER_DATA_DIR, '04_Videos');
+        const rendusDir = path.join(USER_DATA_DIR, '08_Rendus');
+        const channelsPath = CHANNELS_FILE;
 
         let channels = [];
         try {
@@ -1277,27 +1318,19 @@ const server = http.createServer(async (req, res) => {
                         }
                     }
 
-                    // Synchroniser channels.json (dans ROOT_DIR et USER_DATA_DIR)
-                    searchDirs.forEach(bDir => {
-                        try {
-                            const chJsonPath = path.join(bDir, '07_Scripts', 'channels.json');
-                            if (fs.existsSync(chJsonPath)) {
-                                let channels = JSON.parse(fs.readFileSync(chJsonPath, 'utf8') || '[]');
-                                let changed = false;
-                                channels.forEach(ch => {
-                                    if (ch.videos && Array.isArray(ch.videos)) {
-                                        const initLen = ch.videos.length;
-                                        ch.videos = ch.videos.filter(v => (v.file !== baseFn && v.name !== baseFn && v.path !== videoTarget));
-                                        if (ch.videos.length !== initLen) {
-                                            ch.videoCount = ch.videos.length;
-                                            changed = true;
-                                        }
-                                    }
-                                });
-                                if (changed) fs.writeFileSync(chJsonPath, JSON.stringify(channels, null, 2), 'utf8');
-                            }
-                        } catch(e) {}
-                    });
+                    // Synchroniser le registre de chaînes conservé dans les données utilisateur.
+                    try {
+                        if (fs.existsSync(CHANNELS_FILE)) {
+                            const channels = JSON.parse(fs.readFileSync(CHANNELS_FILE, 'utf8') || '[]');
+                            channels.forEach(ch => {
+                                if (Array.isArray(ch.videos)) {
+                                    ch.videos = ch.videos.filter(v => v.file !== baseFn && v.name !== baseFn && v.path !== videoTarget);
+                                    ch.videoCount = ch.videos.length;
+                                }
+                            });
+                            fs.writeFileSync(CHANNELS_FILE, JSON.stringify(channels, null, 2), 'utf8');
+                        }
+                    } catch(e) {}
 
                     res.writeHead(200, {
                         'Content-Type': 'application/json',
@@ -1651,10 +1684,11 @@ const server = http.createServer(async (req, res) => {
         req.on('end', async () => {
             try {
                 const data = JSON.parse(body || '{}');
+                if (data.channelId) data.channelId = String(data.channelId).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
                 const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
                 const isChan = Boolean(data.channelId);
-                const rawFn = data.fileName || ('video_' + Date.now().toString().slice(-4));
+                const rawFn = String(data.fileName || ('video_' + Date.now().toString().slice(-4))).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
                 const cleanFn = rawFn.endsWith('.html') ? rawFn : `${rawFn}.html`;
                 const expectedPath = isChan ? `03_Chaines/${data.channelId}/${cleanFn}` : `04_Videos/${cleanFn}`;
 
@@ -1697,14 +1731,9 @@ const server = http.createServer(async (req, res) => {
 
                         jobState.status = 'completed';
                         jobState.progress = 100;
-                        jobState.phaseLabel = 'Vidéo prête à être montée !';
+                        jobState.phaseLabel = 'Composition HTML vérifiée';
                         jobState.videoUrl = result.videoUrl;
                         jobState.fileName = result.fileName;
-                        jobState.logs.push({
-                            time: new Date().toTimeString().split(' ')[0],
-                            text: `✓ Processus 100% terminé ! Accès au Studio prêt : ${result.videoUrl}`,
-                            type: 'success'
-                        });
 
                         // Nettoyage automatique du dossier scratch une fois la vidéo complètement créée
                         setVideoProcessLock(false, 'creation');
@@ -1720,6 +1749,7 @@ const server = http.createServer(async (req, res) => {
                     } catch (pipelineErr) {
                         setVideoProcessLock(false, 'creation');
                         console.error('[AiVideoPipeline Error]:', pipelineErr);
+                        removeUnfinishedVideoDraft(jobState.videoUrl);
                         jobState.status = 'error';
                         jobState.error = pipelineErr.message;
                         jobState.logs.push({
@@ -1757,7 +1787,7 @@ const server = http.createServer(async (req, res) => {
                     return res.end(JSON.stringify({ error: "Chemin vidéo manquant pour la reprise" }));
                 }
 
-                const fullDisk = path.resolve(ROOT_DIR, videoTarget);
+                const fullDisk = resolveUserDataPath(videoTarget);
                 const checkpointPath = fullDisk.replace(/\.html$/i, '') + '.checkpoint.json';
                 let resumePayload = { ...data, resume: true, targetVideo: videoTarget };
 
@@ -1812,14 +1842,9 @@ const server = http.createServer(async (req, res) => {
 
                         jobState.status = 'completed';
                         jobState.progress = 100;
-                        jobState.phaseLabel = 'Vidéo prête à être montée !';
+                        jobState.phaseLabel = 'Composition HTML vérifiée';
                         jobState.videoUrl = result.videoUrl;
                         jobState.fileName = result.fileName;
-                        jobState.logs.push({
-                            time: new Date().toTimeString().split(' ')[0],
-                            text: `✓ Processus 100% finalisé après reprise ! Accès au Studio prêt : ${result.videoUrl}`,
-                            type: 'success'
-                        });
 
                         // Nettoyage automatique du dossier scratch une fois la vidéo complètement créée
                         setVideoProcessLock(false, 'creation');
@@ -1835,6 +1860,7 @@ const server = http.createServer(async (req, res) => {
                     } catch (pipelineErr) {
                         setVideoProcessLock(false, 'creation');
                         console.error('[AiVideoPipeline Resume Error]:', pipelineErr);
+                        removeUnfinishedVideoDraft(videoTarget);
                         jobState.status = 'error';
                         jobState.error = pipelineErr.message;
                         jobState.logs.push({
@@ -1880,7 +1906,13 @@ const server = http.createServer(async (req, res) => {
             let diskExists = false;
             let resolvedUrl = videoParam || '';
             if (videoParam) {
-                const fullDisk = path.resolve(ROOT_DIR, videoParam);
+                let fullDisk;
+                try {
+                    fullDisk = resolveUserDataPath(videoParam);
+                } catch (pathErr) {
+                    res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                    return res.end(JSON.stringify({ success: false, error: pathErr.message }));
+                }
                 diskExists = fs.existsSync(fullDisk);
                 if (diskExists) {
                     let fileStatus = 'completed';
@@ -2208,7 +2240,7 @@ const server = http.createServer(async (req, res) => {
 
     // 5e2. API pour gérer les chaînes utilisateur créées (channels.json & dossiers 03_Chaines)
     if (req.url.startsWith('/api/channels')) {
-        const channelsPath = path.join(ROOT_DIR, '07_Scripts', 'channels.json');
+        const channelsPath = CHANNELS_FILE;
         const chainesBaseDir = path.join(USER_DATA_DIR, '03_Chaines');
         if (!fs.existsSync(chainesBaseDir)) fs.mkdirSync(chainesBaseDir, { recursive: true });
 
@@ -2241,7 +2273,7 @@ const server = http.createServer(async (req, res) => {
             return channels;
         };
 
-        const avatarsBaseDir = path.join(ROOT_DIR, '01_Assets', 'Images', 'channels');
+        const avatarsBaseDir = path.join(USER_DATA_DIR, '01_Assets', 'Images', 'channels');
         if (!fs.existsSync(avatarsBaseDir)) fs.mkdirSync(avatarsBaseDir, { recursive: true });
 
         const processChannelAvatars = (channelsList) => {
@@ -2685,8 +2717,7 @@ const server = http.createServer(async (req, res) => {
                 if (!videoPathRel) throw new Error("Paramètre 'videoPath' manquant.");
                 if (!instruction) throw new Error("Paramètre 'instruction' manquant.");
 
-                const fullPath = path.resolve(ROOT_DIR, videoPathRel);
-                if (!fullPath.startsWith(ROOT_DIR)) throw new Error("Accès interdit hors du projet.");
+                const fullPath = resolveUserDataPath(videoPathRel);
                 if (!fs.existsSync(fullPath)) throw new Error("Fichier introuvable : " + videoPathRel);
 
                 const currentCode = fs.readFileSync(fullPath, 'utf8');

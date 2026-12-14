@@ -11,6 +11,7 @@ const path = require('path');
 const https = require('https');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
+const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
 
 function normalizeText(str) {
     if (!str || typeof str !== 'string') return '';
@@ -19,6 +20,27 @@ function normalizeText(str) {
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .trim();
+}
+
+function resolveAudioRequirements(audioSetup, prompt = '') {
+    const normalizedPrompt = normalizeText(prompt);
+    const normalizedSetup = ['none', 'voice_only', 'music_only', 'full_mix'].includes(audioSetup)
+        ? audioSetup
+        : 'none';
+    const explicitlyNoVoice = /\b(?:sans|pas de|aucune?|without|no)\s+(?:voix(?:\s+off)?|voice(?:\s*over)?|narration)\b/.test(normalizedPrompt);
+    const mentionsSfx = /\b(?:sfx|sound effects?|effets? sonores?|bruitages?)\b/.test(normalizedPrompt);
+    const asksOnlyForSfx = /\b(?:juste|seulement|uniquement|only)\b.{0,32}\b(?:sfx|sound effects?|effets? sonores?|bruitages?)\b/.test(normalizedPrompt);
+    const configuredVoice = normalizedSetup === 'voice_only' || normalizedSetup === 'full_mix';
+    const configuredMusic = normalizedSetup === 'music_only' || normalizedSetup === 'full_mix';
+
+    return {
+        hasVoice: configuredVoice && !explicitlyNoVoice,
+        hasMusic: configuredMusic && !asksOnlyForSfx,
+        hasSfx: normalizedSetup === 'full_mix' || mentionsSfx,
+        explicitlyNoVoice,
+        asksOnlyForSfx,
+        normalizedSetup
+    };
 }
 
 function getResolvedConfigPath() {
@@ -74,6 +96,9 @@ function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {
     // A. Invariants critiques de la matrice & contrat studio (.agents/rules/)
     const matrixPath = path.join(ROOT_DIR, '.agents', 'rules', '02-video-creation-matrix.md');
     const studioContractPath = path.join(ROOT_DIR, '.agents', 'rules', '04-studio-and-rendering-contract.md');
+    if (!fs.existsSync(matrixPath) || !fs.existsSync(studioContractPath)) {
+        throw new Error('Les règles de création vidéo requises sont absentes du dossier de l’application.');
+    }
     if (fs.existsSync(matrixPath)) loadedSources.push('02-video-creation-matrix.md');
     if (fs.existsSync(studioContractPath)) loadedSources.push('04-studio-and-rendering-contract.md');
 
@@ -89,11 +114,10 @@ function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {
 
     // B. Skills de conception vidéo (Joseph Edit Skills + My_Skills)
     const josephPath = path.join(ROOT_DIR, '.agents', 'skills', 'Joseph_Edit_Skills', 'SKILL.md');
-    if (fs.existsSync(josephPath)) {
-        loadedSources.push('Joseph_Edit_Skills');
-        const josephRaw = fs.readFileSync(josephPath, 'utf8');
-        sections.push(`=== SKILL: JOSEPH EDIT SKILLS (Direction Artistique) ===\n${condenseMarkdown(josephRaw, 1500)}`);
-    }
+    if (!fs.existsSync(josephPath)) throw new Error('Le skill Joseph_Edit_Skills requis est absent du dossier de l’application.');
+    loadedSources.push('Joseph_Edit_Skills');
+    const josephRaw = fs.readFileSync(josephPath, 'utf8');
+    sections.push(`=== SKILL: JOSEPH EDIT SKILLS (Direction Artistique) ===\n${condenseMarkdown(josephRaw, 1500)}`);
 
     const mySkillsDir = path.join(ROOT_DIR, '.agents', 'skills', 'My_Skills');
     const coreMySkills = ['Camera', 'design_composition', 'gsap_templates', 'text_animation', 'montage_storytelling'];
@@ -109,12 +133,11 @@ function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {
 
     for (const skillName of coreMySkills) {
         const sp = path.join(mySkillsDir, skillName, 'SKILL.md');
-        if (fs.existsSync(sp)) {
-            loadedSources.push(`My_Skills/${skillName}`);
-            const raw = fs.readFileSync(sp, 'utf8');
-            const budget = skillName === 'design_composition' ? 1200 : 850;
-            sections.push(`=== SKILL: ${skillName.toUpperCase()} ===\n${condenseMarkdown(raw, budget)}`);
-        }
+        if (!fs.existsSync(sp)) throw new Error(`Le skill ${skillName} requis par cette création est absent du dossier de l’application.`);
+        loadedSources.push(`My_Skills/${skillName}`);
+        const raw = fs.readFileSync(sp, 'utf8');
+        const budget = skillName === 'design_composition' ? 1200 : 850;
+        sections.push(`=== SKILL: ${skillName.toUpperCase()} ===\n${condenseMarkdown(raw, budget)}`);
     }
 
     // C. Composants & Templates disponibles sur disque
@@ -182,7 +205,7 @@ function scanRelevantLocalAssets(prompt = '', customScript = '', payload = {}, a
 
     const allTerms = [...new Set([...tokens, ...extraMatchers])];
 
-    const assetsRoot = path.join(ROOT_DIR, '01_Assets');
+    const assetsRoot = path.join(USER_DATA_DIR, '01_Assets');
     const matched = [];
     const seenRel = new Set();
 
@@ -269,6 +292,33 @@ function scanRelevantLocalAssets(prompt = '', customScript = '', payload = {}, a
         matchedAssets: topMatched,
         formattedLines
     };
+}
+
+/**
+ * Lit uniquement le catalogue descriptif des scripts dans l'architecture du projet.
+ * Les fichiers exécutables ne sont jamais ouverts pour construire ce catalogue.
+ */
+function loadProjectScriptCatalog() {
+    const architecturePath = path.join(ROOT_DIR, '.agents', 'rules', '01-project-architecture.md');
+    if (!fs.existsSync(architecturePath)) {
+        throw new Error('Catalogue des scripts introuvable : .agents/rules/01-project-architecture.md');
+    }
+
+    const lines = fs.readFileSync(architecturePath, 'utf8').split(/\r?\n/);
+    const start = lines.findIndex(line => /├──\s+07_Scripts\//.test(line));
+    if (start < 0) throw new Error('Le catalogue du dossier 07_Scripts est absent de 01-project-architecture.md.');
+
+    const scripts = [];
+    for (let i = start + 1; i < lines.length; i++) {
+        const line = lines[i];
+        if (/^[├└]──\s+08_Rendus\//.test(line.trim())) break;
+        const match = line.match(/^\s*│\s+[├└]──\s+([^\s#]+)\s*#\s*(.*?)\s*$/);
+        if (!match || !/\.(?:cjs|js|py)$/i.test(match[1])) continue;
+        scripts.push({ file: match[1], description: match[2].trim() });
+    }
+
+    if (scripts.length === 0) throw new Error('Aucun script documenté dans 01-project-architecture.md.');
+    return scripts;
 }
 
 function httpGetJson(url, timeoutMs = 5500) {
@@ -450,7 +500,9 @@ async function performWebResearch(prompt = '', customScript = '', config = null)
 
 module.exports = {
     normalizeText,
+    resolveAudioRequirements,
     loadCondensedRulesAndSkills,
+    loadProjectScriptCatalog,
     scanRelevantLocalAssets,
     performWebResearch
 };

@@ -29,7 +29,8 @@ const https = require('https');
 const { spawnSync } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const MUSIC_DIR = path.join(ROOT_DIR, '01_Assets', 'Musiques');
+const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
+const MUSIC_DIR = path.join(USER_DATA_DIR, '01_Assets', 'Musiques');
 
 if (!fs.existsSync(MUSIC_DIR)) {
     fs.mkdirSync(MUSIC_DIR, { recursive: true });
@@ -451,7 +452,7 @@ async function fetchMusic(queryOrOptions = {}, options = {}) {
             const safeTitle = rt.title.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
             const fileName = `${safeTitle || rt.id}.mp3`;
             const destPath = path.join(MUSIC_DIR, fileName);
-            const relPath = path.relative(ROOT_DIR, destPath).replace(/\\/g, '/');
+            const relPath = path.relative(USER_DATA_DIR, destPath).replace(/\\/g, '/');
             try {
                 if (!(fs.existsSync(destPath) && isValidMp3(destPath) && !opts.force)) {
                     await downloadFile(rt.url, destPath);
@@ -486,7 +487,7 @@ async function fetchMusic(queryOrOptions = {}, options = {}) {
     const safeTitle = track.title.replace(/[^a-zA-Z0-9_-]/g, '_');
     const fileName = `${safeTitle}.mp3`;
     const destPath = path.join(MUSIC_DIR, fileName);
-    const relPath = path.relative(ROOT_DIR, destPath).replace(/\\/g, '/');
+    const relPath = path.relative(USER_DATA_DIR, destPath).replace(/\\/g, '/');
 
     let fromCache = false;
 

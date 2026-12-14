@@ -21,8 +21,10 @@ const { ensureSfxCollection } = require('./fetch_sfx.cjs');
 const {
     normalizeText,
     loadCondensedRulesAndSkills,
+    loadProjectScriptCatalog,
     scanRelevantLocalAssets,
-    performWebResearch
+    performWebResearch,
+    resolveAudioRequirements
 } = require('./video_context.cjs');
 
 /**
@@ -85,6 +87,7 @@ function execAsync(cmd, timeout = 25000) {
 }
 
 const ROOT_DIR = path.resolve(__dirname, '..');
+const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
 const CONFIG_PATH = process.env.VIBE_USER_DATA
     ? path.join(process.env.VIBE_USER_DATA, 'api_config.json')
     : path.join(ROOT_DIR, '07_Scripts', 'api_config.json');
@@ -94,8 +97,7 @@ function loadSkillsDirectives(prompt = '', customScript = '', payload = {}) {
     try {
         return loadCondensedRulesAndSkills(prompt, customScript, payload);
     } catch (e) {
-        console.warn('Erreur chargement skills:', e.message);
-        return { text: '', loadedSources: [] };
+        throw new Error(`Impossible de charger les règles et skills nécessaires à la création : ${e.message}`);
     }
 }
 
@@ -266,7 +268,7 @@ function parseTimestampedScript(scriptText, fallbackDuration = 18.0) {
 
 // Gestion des Checkpoints (persistance de l'état de création séquentielle)
 function getCheckpointPath(videoPath) {
-    const fullPath = path.isAbsolute(videoPath) ? videoPath : path.resolve(ROOT_DIR, videoPath);
+    const fullPath = path.isAbsolute(videoPath) ? videoPath : path.resolve(USER_DATA_DIR, videoPath);
     return fullPath.replace(/\.html$/i, '') + '.checkpoint.json';
 }
 
@@ -288,119 +290,6 @@ function saveCheckpoint(checkpointPath, data) {
     } catch (e) {
         console.error("[Checkpoint] Erreur sauvegarde checkpoint:", e.message);
     }
-}
-
-// Constructeur de scène de secours (fallback résilient en cas d'indisponibilité de l'API)
-function buildFallbackScene(sceneIndex, totalScenes, scenePlan, format, accentColor, availableAssetsList, isLight = false, planTitle = '') {
-    const isFirstScene = (sceneIndex === 1);
-    const start = scenePlan.timeStart || 0;
-    const end = scenePlan.timeEnd || (start + 4);
-
-    // Nettoyer le titre (ne jamais afficher un nom de format technique comme "Title Card Cinématographique")
-    const rawHeadline = (scenePlan.headline || '').trim();
-    const isTechLabel = /title card|split screen|hero stat|dashboard|call to action/i.test(rawHeadline);
-    const headline = (!rawHeadline || isTechLabel)
-        ? (planTitle || `SÉQUENCE ${sceneIndex}`).slice(0, 42)
-        : rawHeadline;
-    const headlineAccent = scenePlan.headlineAccent || '';
-    const subtitle = (scenePlan.voiceLine || scenePlan.subtitle || '').slice(0, 90);
-    const textMain = isLight ? '#09090b' : '#ffffff';
-    const textMuted = isLight ? '#475569' : '#94a3b8';
-
-    // Extraire les logos / blasons / drapeaux / cartes disponibles
-    const logoUrls = availableAssetsList
-        .filter(a => /logo|blason|club/i.test(a))
-        .map(a => a.match(/"([^"]+)"/)?.[1])
-        .filter(Boolean);
-    const flagAsset = availableAssetsList.find(a => /drapeau/i.test(a))?.match(/"([^"]+)"/)?.[1];
-    const mapAsset = availableAssetsList.find(a => /carte/i.test(a))?.match(/"([^"]+)"/)?.[1];
-
-    let mediaHtml = '';
-    if (logoUrls.length >= 2) {
-        mediaHtml = `
-        <div class="scene-duel-${sceneIndex}" style="display:flex; align-items:center; justify-content:center; gap:48px; margin-bottom:28px;">
-            <img src="${logoUrls[0]}" alt="Logo 1" style="width:150px; height:150px; object-fit:contain; filter:drop-shadow(0 12px 24px rgba(0,0,0,0.35));">
-            <span style="font-size:2.4rem; font-weight:900; color:${accentColor}; letter-spacing:0.08em;">VS</span>
-            <img src="${logoUrls[1]}" alt="Logo 2" style="width:150px; height:150px; object-fit:contain; filter:drop-shadow(0 12px 24px rgba(0,0,0,0.35));">
-        </div>`;
-    } else if (logoUrls.length === 1) {
-        mediaHtml = `<img src="${logoUrls[0]}" class="scene-logo-${sceneIndex}" alt="Logo" style="width:140px; height:140px; object-fit:contain; margin-bottom:24px; filter:drop-shadow(0 10px 25px rgba(0,0,0,0.35));">`;
-    } else if (flagAsset) {
-        mediaHtml = `<img src="${flagAsset}" class="scene-flag-${sceneIndex}" alt="Flag" style="width:130px; height:auto; margin-bottom:22px; border-radius:8px; box-shadow:0 12px 25px rgba(0,0,0,0.35);">`;
-    } else if (mapAsset) {
-        mediaHtml = `<img src="${mapAsset}" class="scene-map-${sceneIndex}" alt="Map" style="width:65%; max-height:340px; object-fit:cover; border-radius:14px; margin-bottom:22px; box-shadow:0 18px 35px rgba(0,0,0,0.4);">`;
-    }
-
-    const htmlContent = `
-        <div class="scene-container" id="scene_${sceneIndex}">
-            <div class="scene-content-${sceneIndex}">
-                ${mediaHtml}
-                <h2 class="scene-title-${sceneIndex}">
-                    <span class="title-main">${headline}</span>
-                    ${headlineAccent ? `<span class="title-accent" style="color:${accentColor};"> ${headlineAccent}</span>` : ''}
-                </h2>
-                ${subtitle ? `<p class="scene-sub-${sceneIndex}">${subtitle}</p>` : ''}
-            </div>
-        </div>`;
-
-    const customCss = `
-        #scene_${sceneIndex} {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 60px 80px;
-            color: ${textMain};
-        }
-        .scene-content-${sceneIndex} {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-            max-width: 1100px;
-            width: 100%;
-        }
-        .scene-title-${sceneIndex} {
-            font-family: var(--font-title);
-            font-size: ${format === '9:16' ? '3.4rem' : '4.2rem'};
-            font-weight: 900;
-            color: ${textMain};
-            line-height: 1.08;
-            letter-spacing: -0.02em;
-            margin-bottom: 14px;
-        }
-        .scene-sub-${sceneIndex} {
-            font-size: 1.35rem;
-            color: ${textMuted};
-            max-width: 780px;
-            line-height: 1.45;
-        }`;
-
-    const outTime = Math.max(start + 0.5, end - 0.35);
-    const gsapTimelineCode = `
-        ${isFirstScene ? `
-        tl.set('#scene_${sceneIndex}', { display: 'flex', opacity: 1, visibility: 'visible', pointerEvents: 'auto' }, 0);
-        tl.from('#scene_${sceneIndex} img', { scale: 0.8, opacity: 0, duration: 0.65, stagger: 0.12, ease: 'back.out(1.5)' }, 0.05);
-        tl.from('#scene_${sceneIndex} .scene-title-${sceneIndex}', { y: 40, opacity: 0, duration: 0.7, ease: 'power3.out' }, 0.15);
-        ${subtitle ? `tl.from('#scene_${sceneIndex} .scene-sub-${sceneIndex}', { y: 20, opacity: 0, duration: 0.55, ease: 'power2.out' }, 0.35);` : ''}
-        ` : `
-        tl.set('#scene_${sceneIndex}', { display: 'flex', opacity: 0, visibility: 'visible', pointerEvents: 'auto' }, ${start});
-        tl.to('#scene_${sceneIndex}', { opacity: 1, duration: 0.3, ease: 'power2.out' }, ${start});
-        tl.from('#scene_${sceneIndex} img', { scale: 0.85, opacity: 0, duration: 0.6, stagger: 0.1, ease: 'back.out(1.4)' }, ${(start + 0.1).toFixed(2)});
-        tl.from('#scene_${sceneIndex} .scene-title-${sceneIndex}', { y: 35, opacity: 0, duration: 0.65, ease: 'power3.out' }, ${(start + 0.15).toFixed(2)});
-        ${subtitle ? `tl.from('#scene_${sceneIndex} .scene-sub-${sceneIndex}', { y: 18, opacity: 0, duration: 0.5, ease: 'power2.out' }, ${(start + 0.3).toFixed(2)});` : ''}
-        `}
-        ${sceneIndex < totalScenes ? `
-        tl.to('#scene_${sceneIndex}', { opacity: 0, x: -120, duration: 0.3, ease: 'power2.in' }, ${outTime.toFixed(2)});
-        tl.fromTo('#cameraBlurFilter', { attr: { stdDeviation: '0,0' } }, { attr: { stdDeviation: '22,0' }, duration: 0.15, ease: 'power2.in', yoyo: true, repeat: 1 }, ${outTime.toFixed(2)});
-        tl.set('#scene_${sceneIndex}', { display: 'none', visibility: 'hidden', pointerEvents: 'none' }, ${end.toFixed(2)});
-        ` : ''}
-    `;
-
-    return {
-        htmlContent,
-        customCss,
-        gsapTimelineCode
-    };
 }
 
 // =========================================================================
@@ -512,6 +401,7 @@ async function generateSceneCodeWithGemini({
     skillsDirectives,
     templateDirectives,
     researchSummary = '',
+    requiredScripts = [],
     channelBrandKit = null,
     hasVoice = true,
     hasSfx = true,
@@ -551,6 +441,7 @@ Réponds UNIQUEMENT par un objet JSON valide avec ces 3 champs :
 ${hasVoice && scenePlan.voiceLine ? `- Voix off correspondante : "${scenePlan.voiceLine}"` : '- Mode sans voix off (narration 100% visuelle et typographique)'}
 - Texte court à l'écran (optionnel, max 3-6 mots) : "${scenePlan.headline || ''}"
 - Concept & mise en scène détaillée : "${scenePlan.concept || ''}"
+- Scripts du projet prévus au storyboard : ${requiredScripts.map(script => `${script.file} (${script.description}) — ${script.reason || 'rôle indiqué dans le storyboard'}`).join('; ') || 'aucun script spécialisé retenu'}
 - Transition de sortie : ${transitionType} sur ${transitionTrigger}
 - Format : ${format} (${width}x${height})
 - Fond : ${baseBg} (${isLight ? 'Clair' : 'Sombre'}), Accent : ${accentColor}
@@ -579,7 +470,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     const channelId = (payload.channelId || payload.channel || '').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
     const isChannel = Boolean(channelId);
     const format = ['16:9', '9:16', '1:1'].includes(payload.format) ? payload.format : '16:9';
-    const preferredAi = payload.preferredAi || null;
+    const preferredAi = 'kombo';
 
     // Détection de durée demandée dans le brief (ex: "20 secondes", "30s", "15 sec")
     let promptDuration = null;
@@ -636,7 +527,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     const clientName = payload.clientName || '';
 
     // Chemins cibles
-    const baseProjectDir = ROOT_DIR;
+    const baseProjectDir = USER_DATA_DIR;
     let videosTargetDir = isClient
         ? path.join(baseProjectDir, 'Clients', clientName)
         : (isChannel
@@ -653,14 +544,17 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     // Prise en charge de la reprise d'une vidéo interrompue
     if (payload.resume && payload.targetVideo) {
         relVideoPath = payload.targetVideo;
-        finalFilePath = path.resolve(ROOT_DIR, relVideoPath);
+        finalFilePath = path.resolve(USER_DATA_DIR, relVideoPath);
         finalFileName = path.basename(finalFilePath);
         videosTargetDir = path.dirname(finalFilePath);
     }
 
     const checkpointPath = getCheckpointPath(finalFilePath);
-    let checkpoint = loadCheckpoint(checkpointPath);
-    if (checkpoint && checkpoint.payload) {
+    // Une création neuve ne doit jamais hériter d'un ancien storyboard, audio,
+    // d'assets ou de scènes simplement parce que le nom du fichier est identique.
+    // Seule l'action explicite « reprendre » peut charger son checkpoint.
+    let checkpoint = payload.resume ? loadCheckpoint(checkpointPath) : null;
+    if (payload.resume && checkpoint && checkpoint.payload) {
         payload = { ...checkpoint.payload, ...payload };
     }
     if (!checkpoint) {
@@ -688,16 +582,17 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     else if (format === '1:1') { width = 1080; height = 1080; }
 
     const audioSetup = payload.audioSetup || 'none';
-    const hasVoice = (audioSetup === 'voice_only' || audioSetup === 'full_mix');
-    const hasMusic = (audioSetup === 'music_only' || audioSetup === 'full_mix');
-    const hasSfx = (audioSetup === 'full_mix') || /effet[s]?\s*sonore|sfx|bruitage/i.test(prompt);
+    const audioRequirements = resolveAudioRequirements(audioSetup, prompt);
+    const { hasVoice, hasMusic, hasSfx } = audioRequirements;
     const showSubtitles = (payload.subtitles === true) && hasVoice;
 
     const chosenTemplate = payload.template || payload.style;
     const isUsingTemplate = Boolean(chosenTemplate && chosenTemplate !== 'none' && chosenTemplate !== 'libre');
     const normPromptPre = normalizeText(prompt);
 
-    const voiceEngineLabel = payload.hasUserVoice
+    const voiceEngineLabel = !hasVoice
+        ? 'Désactivée par la configuration ou le prompt'
+        : payload.hasUserVoice
         ? 'Fichier voix importé'
         : ((payload.voiceEngine || payload.voiceSource || 'edge').toLowerCase() === 'elevenlabs' ? 'ElevenLabs' : 'Edge TTS');
 
@@ -720,8 +615,8 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     }
 
     const assetTargetsDesc = [
-        'logos officiels',
-        'assets locaux 01_Assets/',
+        'recherche contextuelle de logos, drapeaux ou cartes',
+        'assets locaux et fournis par l’utilisateur',
         ...(hasMusic ? ['musique'] : []),
         ...(hasSfx ? ['SFX'] : [])
     ].join(', ');
@@ -729,7 +624,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     pipelineSteps.push({
         id: 'step_assets',
         title: `${stepNum++}. Scan & Téléchargement des Assets`,
-        desc: `Résolution : ${assetTargetsDesc}.`
+        desc: `Vérification réelle des besoins : ${assetTargetsDesc}.`
     });
 
     pipelineSteps.push({
@@ -742,10 +637,10 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
 
     pipelineSteps.push({
         id: 'step_final',
-        title: showSubtitles ? `${stepNum++}. Sous-titres Mot-à-Mot & Assemblage Studio` : `${stepNum++}. Assemblage Final & Ouverture Studio`,
+        title: showSubtitles ? `${stepNum++}. Sous-titres Mot-à-Mot & Vérification du fichier` : `${stepNum++}. Assemblage final & Vérification du fichier`,
         desc: showSubtitles
             ? `Synchronisation des sous-titres mot-à-mot et écriture du fichier final.`
-            : `Assemblage complet de la composition et préparation du lecteur Studio.`
+            : `Écriture et vérification du fichier HTML de composition avant de le proposer au Studio.`
     });
 
     const isResumeRun = Boolean(payload.resume);
@@ -779,6 +674,9 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         ? `Reprise du pipeline pour : ${finalFileName} (à ${checkpoint.progress || 10}%)`
         : `Création / vérification du fichier vidéo : ${finalFileName}`;
     logAndSaveStep('step_init', isResumeRun ? 'Reprise du projet en cours...' : 'Initialisation du projet vidéo...', isResumeRun ? (checkpoint.progress || 10) : 8, initLogMsg, 'info');
+    logAndSaveStep('step_init', 'Configuration audio vérifiée', 9,
+        `Voix off : ${hasVoice ? `activée (${voiceEngineLabel})` : 'désactivée'} ; musique : ${hasMusic ? 'activée' : 'désactivée'} ; effets sonores : ${hasSfx ? 'activés' : 'désactivés'}${audioRequirements.explicitlyNoVoice ? ' (consigne sans voix détectée dans le prompt)' : ''}${audioRequirements.asksOnlyForSfx ? ' (consigne SFX uniquement détectée)' : ''}.`,
+        'info');
 
     if (!fs.existsSync(finalFilePath)) {
         const initialDraftHtml = `<!DOCTYPE html>
@@ -809,6 +707,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
 
     const skillsLoadedObj = loadSkillsDirectives(prompt, customScript, payload);
     let skillsDirectives = skillsLoadedObj.text || '';
+    const projectScriptCatalog = loadProjectScriptCatalog();
     if (isClient && clientName) {
         const clientSkillsDir = path.join(ROOT_DIR, 'Clients', clientName, 'skills');
         if (fs.existsSync(clientSkillsDir)) {
@@ -833,8 +732,13 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         researchBrief = await performWebResearch(prompt, customScript);
         checkpoint.researchBrief = researchBrief;
         saveCheckpoint(checkpointPath, checkpoint);
-        if (researchBrief.hasResults) {
-            logAndSaveStep('step_init', 'Données web vérifiées !', 14, `Recherche web réussie (${researchBrief.sources.join(', ') || 'données vérifiées'})`, 'success');
+    }
+    if (researchBrief?.performed) {
+        const sourceCount = Array.isArray(researchBrief.sources) ? researchBrief.sources.length : 0;
+        if (researchBrief.hasResults && sourceCount > 0) {
+            logAndSaveStep('step_init', 'Recherche web terminée', 14, `${sourceCount} source(s) vérifiable(s) intégrée(s) au brief : ${researchBrief.sources.join(', ')}.`, 'success');
+        } else {
+            logAndSaveStep('step_init', 'Recherche web sans source vérifiable', 14, 'Aucun résultat exploitable n’a été confirmé ; les scènes ne doivent pas inventer de dates ni de chiffres.', 'warning');
         }
     }
 
@@ -851,248 +755,48 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         }
 
         if (roadmapContent) {
+            let parsedRoadmap;
             try {
-                const parsedRoadmap = parseRoadmapMarkdown(roadmapContent);
-                if (parsedRoadmap && parsedRoadmap.scenes && parsedRoadmap.scenes.length > 0) {
-                    plan = parsedRoadmap;
-                    checkpoint.plan = plan;
-                    saveCheckpoint(checkpointPath, checkpoint);
-                    logAndSaveStep('step_init', 'Plan narratif issu du storyboard validé !', 18, `Storyboard appliqué : "${plan.title}" (${plan.scenes.length} scènes)`, 'success');
-                }
+                parsedRoadmap = parseRoadmapMarkdown(roadmapContent);
             } catch (rmErr) {
-                console.warn("[Roadmap Parse Warning]:", rmErr.message);
+                throw new Error(`Le storyboard validé est illisible : ${rmErr.message}`);
             }
+            if (!parsedRoadmap || !Array.isArray(parsedRoadmap.scenes) || parsedRoadmap.scenes.length === 0) {
+                throw new Error('Le storyboard validé ne contient aucune scène exploitable. Aucune autre histoire ne sera générée à sa place.');
+            }
+            const knownScripts = new Set(projectScriptCatalog.map(script => script.file));
+            parsedRoadmap.requiredScripts = (parsedRoadmap.requiredScripts || []).filter(script => knownScripts.has(script.file));
+            plan = parsedRoadmap;
+            checkpoint.plan = plan;
+            saveCheckpoint(checkpointPath, checkpoint);
+            logAndSaveStep('step_init', 'Plan narratif issu du storyboard validé !', 18, `Storyboard appliqué : "${plan.title}" (${plan.scenes.length} scènes)`, 'success');
         }
     } else if (plan && plan.scenes && plan.scenes.length > 0) {
         logAndSaveStep('step_init', 'Plan restauré depuis le point de contrôle', 18, `[Reprise] Plan réutilisé : "${plan.title}" (${plan.scenes.length} scènes)`, 'success');
     }
 
-    if (!plan || !plan.scenes || plan.scenes.length === 0) {
-        // Inventaire dynamique en mémoire des outils du projet sans fichier résiduel
-        const discoveredResources = inspectRelevantToolsAndSkills(prompt, customScript);
-        logAndSaveStep('step_init', 'Inventaire en mémoire des outils & conception narrative...', 12, 
-            `Outils sélectionnés : ${discoveredResources.tools.join(', ') || 'Motion design vectoriel natif'}. Compétences : ${discoveredResources.skills.join(', ')}`, 'info');
-
-        const parsedScriptScenes = hasCustomScript ? parseTimestampedScript(customScript, promptDuration || 20.0) : [];
-
-        const systemPrompt = `Tu es le Directeur Créatif et Motion Designer en chef de AutoFrame.
-Tu dois analyser le brief utilisateur, intégrer les outils et skills du projet sélectionnés en mémoire, et concevoir un plan narratif original, asymétrique et cinématographique.
-
-${discoveredResources.tools.length > 0 ? `OUTILS DU PROJET SÉLECTIONNÉS EN MÉMOIRE POUR CE BRIEF :\n- ${discoveredResources.tools.join('\n- ')}\n` : ''}
-${discoveredResources.skills.length > 0 ? `SKILLS ET COMPÉTENCES MOBILISÉES :\n- ${discoveredResources.skills.join('\n- ')}\n` : ''}
-${skillsDirectives ? `DIRECTIVES SKILLS OFFICIELS :\n${skillsDirectives}\n` : ''}
-
-RÈGLES MAÎTRESSES DE CONCEPTION & TRANSITIONS (ANTI-RÉPÉTITION) :
-1. DÉCOUPAGE ORGANIQUE ASYMÉTRIQUE :
-   - BANNISSEMENT ABSOLU des découpages rigides uniformes (ex: 4 scènes égales de 5 secondes).
-   - Le rythme cinématographique varie naturellement :
-     * Hook d'accroche : 2.0s à 3.5s intenses.
-     * Démonstration / Tension narrative : 5.0s à 8.0s.
-     * Respiration ou Climax : 3.0s à 4.0s.
-2. FIN DU STORYBOARD CLICHÉ (PAS DE TITRE/SOUS-TITRE OBLIGATOIRE SUR TOUT) :
-   - Une scène d'action, de visite 3D ou d'illustration pure DOIT être visuelle (zéro titre parasite, zéro sous-titre si l'image parle d'elle-même).
-   - Les titres sont réservés aux scènes d'accroche ou de conclusion percutante.
-3. TRANSITIONS MOTIVÉES ENTRE SCÈNES (CHAMP "transitionOut" OBLIGATOIRE) :
-   Pour chaque scène vers la suivante, choisis une transition cinématographique spécifique et motivée :
-   * "object_zoom_portal" : Zoom plongeant rapide sur un objet (logo, mot clé, étoile, œil, écran) qui grandit (scale 1.0 -> 15.0) et dévoile la scène suivante.
-   * "whip_slide" : Balayage directionnel énergique entraîné par le déplacement rapide d'un objet.
-   * "match_cut" : Raccord visuel direct basé sur la continuité géométrique ou colorimétrique d'une forme.
-   * "hard_cut" : Coupure nette instantanée sur un temps fort musical ou une phrase percutante.
-   * "j_cut" / "l_cut" : Décalage audio-visuel d'anticipation.
-   * "cinematic_dissolve" : Fondu croisé réservé aux scènes lentes et contemplatives.
-   INTERDICTION d'utiliser un simple fondu noir fade-out standard sur toutes les scènes !
-4. CHARTE 60-30-10 & COULEURS : 60% fond, 30% surfaces/texte secondaire, 10% une seule couleur d'accent vive signature.
-5. ZÉRO ÉTIQUETTE POWERPOINT & ZÉRO BOUTON WEB : Pas de conteneurs didactiques, pas de faux boutons d'action.
-6. ZÉRO SCÈNE MORTE SANS VIE : Chaque scène doit posséder une impulsion continue (dérive caméra, micro-mouvements). Les éléments de cards sont animés en séquence décalée.
-7. AUDIO & FONDU MUSICAL : Voix stable et immédiate dès 0s, ducking de la musique et fondu de fin obligatoire sur la musique.
-
-9. ILLUSTRATION SYSTÉMATIQUE DES MARQUES, PRODUITS & SUJETS CITÉS :
-   - Dès que la voix off ou le script mentionne une marque ou entité reconnaissable (ex: PayPal, eBay, Compaq, NASA, Tesla, SpaceX, Stripe, OpenAI...), tu DOIS afficher son **logo officiel téléchargé** en **grand format bien lisible** pour que le spectateur l'identifie instantanément sans se demander « c'est qui ? ».
-   - Si aucun logo officiel n'existe pour l'entité ou si le style visuel ne s'y prête pas, adopte un **traitement éditorial typographique assumé et élégant** (jamais un logo approximatif bricolé ni une case vide).
-10. CADRAGE EN CARD, CARTES SVG FLUIDES & RIGGING SANS DÉRIVE :
-   - Portrait ou image en card : placer l'image À L'INTÉRIEUR de .card (overflow: hidden) avec object-fit: cover et léger zoom (scale >= 1.05) afin qu'aucun bord coupé brut n'apparaisse.
-   - Cartes SVG / trajectoires animées : ne jamais appliquer vector-effect: non-scaling-stroke sur des centaines de polygones zoomés (pré-rastériser la carte de fond sur canvas ou séparer le svg de routes), répéter svgOrigin dans fromVars ET toVars de fromTo() pour éviter tout décalage -R, -R.
-11. ZÉRO FILTRE SVG PLEIN ÉCRAN & ZÉRO display: none SUR balise video : utiliser visibility: hidden pour les scènes hors-champ afin de garantir une fluidité CapCut 60 FPS.
-12. COMPRÉHENSION AVANT LA DURÉE (SCRIPT FLUIDE OU ANIMATION DOUCE, ZÉRO TROU DE VOIX) :
-    - Ne JAMAIS sacrifier la compréhension pour rentrer dans une durée courte arbitraire, MAIS ne JAMAIS hacher ou couper une voix off par des silences artificiels ni créer de décalage entre parole et visuel.
-    - Pour laisser au spectateur le temps de comprendre naturellement : soit rédiger dès le départ une narration plus riche, développée et posée (rallonger le script et donc targetDuration de façon fluide), soit concevoir des animations plus douces avec moins d'éléments simultanés à l'écran.
-13. EXACTITUDE CHRONOLOGIQUE & ÂGE HISTORIQUE DES PHOTOS + MUSIQUE SUR-MESURE :
-    - Toute photo d'archive ou portrait d'une personnalité DOIT correspondre à l'âge et à l'année exacte évoquée dans la scène (ex : photo jeune ou d'époque pour 2008 ou les débuts, jamais un portrait anachronique ultérieur).
-    - Réfléchir au ton exact du sujet pour renseigner musicMood et musicQuery (mots-clés précis pour télécharger une vraie musique originale adaptée, jamais toujours la même boucle par défaut ni une synthèse bâclée).
-
-Réponds UNIQUEMENT par un objet JSON valide avec cette structure exacte :
-{
-  "title": "Titre percutant de la vidéo",
-  "slug": "2 a 3 mots cles courts (ex: saas_dashboard, rolex_submariner)",
-  "pitch": "Résumé en une phrase",
-  "targetDuration": ${(promptDuration || 20.0).toFixed(1)},
-  "visualStrategy": "${discoveredResources.visualStrategy}",
-  "musicMood": "tech|suspense|documentary|epic|chill|sports|dramatic|funny",
-  "musicQuery": "2 a 4 mots cles en anglais decrivant la musique ideale pour ce sujet",
-  "background": {
-    "type": "black",
-    "global": "#000000",
-    "textMain": "#ffffff",
-    "textMuted": "#94a3b8"
-  },
-  "theme": {
-    "primaryColor": "#000000",
-    "secondaryColor": "#111116",
-    "accentColor": "#f59e0b",
-    "fontTitle": "Outfit",
-    "fontBody": "Inter"
-  },
-  "narration": "Texte complet de la voix off narrative en français",
-  "toolsNeeded": {
-    "voiceTts": true,
-    "brandLogo": false,
-    "brandDomain": "",
-    "map": false,
-    "mapQuery": "",
-    "mapStyle": "dark",
-    "flag": false,
-    "country": "",
-    "threeJsProcedural": ${discoveredResources.visualStrategy === '3d_immersion'}
-  },
-  "scenes": [
-    {
-      "id": 1,
-      "type": "cinematic_hook",
-      "timeStart": 0.0,
-      "timeEnd": 3.5,
-      "headline": "TITRE OU VIDE SI SCÈNE PUREMENT VISUELLE",
-      "headlineAccent": "MOT-CLÉ OU VIDE",
-      "subtitle": "Sous-titre ou vide",
-      "voiceLine": "Texte dit par la voix off pendant cette tranche horaire",
-      "concept": "Concept visuel fort et description de l'action",
-      "transitionOut": {
-        "type": "object_zoom_portal",
-        "triggerElement": "element_cle",
-        "description": "La caméra plonge dans l'élément central pour ouvrir la scène 2"
-      }
+    if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length === 0) {
+        throw new Error('Aucun storyboard valide n’est disponible. La vidéo ne peut pas être produite.');
     }
-  ]
-}`;
-
-        const userPromptText = `PROJET VIDÉO À STRUCTURER :
-- Brief : "${prompt}"
-- Format : ${format} (${width}x${height})
-- Durée ciblée : ${promptDuration ? promptDuration + ' secondes' : '15 à 20 secondes'}
-- Audio : ${audioSetup}
-- Style : ${chosenTemplate || 'Libre'}
-- Chaîne : ${channelId || 'Aucune'}
-
-${hasCustomScript ? `
-SCRIPT HORODATÉ FOURNI PAR L'UTILISATEUR :
-"""
-${customScript}
-"""
-Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de temps et paroles du script !
-` : ''}`;
-
-        try {
-            plan = await callGeminiAPI(systemPrompt, userPromptText, 0.7, preferredAi);
-        } catch (geminiError) {
-            console.warn("[Plan Gen Fallback]:", geminiError.message);
-            let fallbackNarration = `${prompt}. Découvrez cette histoire fascinante en quelques secondes.`;
-            if (hasCustomScript) {
-                const voiceLines = customScript.split('\n')
-                    .filter(l => /^(?:voix|voice|narrateur)\s*:/i.test(l.trim()))
-                    .map(l => l.replace(/^(?:voix|voice|narrateur)\s*:\s*/i, '').trim());
-                if (voiceLines.length > 0) fallbackNarration = voiceLines.join(' ');
-            }
-
-            plan = {
-                title: prompt.slice(0, 45) || baseRawName,
-                slug: baseRawName,
-                pitch: prompt || 'Composition vidéo dynamique',
-                targetDuration: promptDuration || 20.0,
-                visualStrategy: discoveredResources.visualStrategy,
-                background: { type: payload.backgroundType || 'black', global: '#000000', textMain: '#ffffff', textMuted: '#94a3b8' },
-                theme: { primaryColor: '#000000', secondaryColor: '#121217', accentColor: '#f59e0b', fontTitle: 'Outfit', fontBody: 'Inter' },
-                narration: fallbackNarration,
-                toolsNeeded: {
-                    voiceTts: hasVoice,
-                    brandLogo: /logo|marque|apple|nike|tesla|google|meta|amazon|rolex/i.test(prompt),
-                    brandDomain: /nike/i.test(prompt) ? 'nike.com' : (/rolex/i.test(prompt) ? 'rolex.com' : (/apple/i.test(prompt) ? 'apple.com' : '')),
-                    map: /carte|map|pays|ville|paris|tokyo|france/i.test(prompt),
-                    mapQuery: 'Paris, France',
-                    flag: /suisse|france|japon|etats-unis|usa|bresil|allemagne|chine/i.test(prompt),
-                    country: 'France',
-                    threeJsProcedural: discoveredResources.visualStrategy === '3d_immersion'
-                },
-                scenes: [
-                    { 
-                        id: 1, 
-                        type: "cinematic_hook",
-                        timeStart: 0.0, 
-                        timeEnd: 4.0, 
-                        headline: "DÉCOUVREZ L'HISTOIRE", 
-                        headlineAccent: "L'HISTOIRE", 
-                        subtitle: "Ce que personne n'avait anticipé", 
-                        voiceLine: fallbackNarration.slice(0, 60), 
-                        concept: "Accroche visuelle et typographique percutante",
-                        transitionOut: { type: "object_zoom_portal", triggerElement: "logo_central", description: "Zoom avant dynamique dans le symbole" }
-                    },
-                    { 
-                        id: 2, 
-                        type: "dynamic_tension",
-                        timeStart: 4.0, 
-                        timeEnd: 11.0, 
-                        headline: "L'IMPACT FONDAMENTAL", 
-                        headlineAccent: "FONDAMENTAL", 
-                        subtitle: "Une transformation radicale", 
-                        voiceLine: fallbackNarration.slice(60, 120), 
-                        concept: "Démonstration visuelle et schémas dynamiques",
-                        transitionOut: { type: "whip_slide", triggerElement: "flux_donnees", description: "Balayage rapide vers la conclusion" }
-                    },
-                    { 
-                        id: 3, 
-                        type: "concluding_climax",
-                        timeStart: 11.0, 
-                        timeEnd: (promptDuration || 16.0), 
-                        headline: "LE FUTUR COMMENCE", 
-                        headlineAccent: "MAINTENANT", 
-                        subtitle: "La conclusion incontournable", 
-                        voiceLine: fallbackNarration.slice(120), 
-                        concept: "Conclusion cinématique avec call-to-action signature",
-                        transitionOut: { type: "cinematic_dissolve", triggerElement: "fond", description: "Fondu final élégant" }
-                    }
-                ]
-            };
-        }
-
-        // Si l'utilisateur avait fourni un script horodaté rigoureux, forcer les scènes découpées
-        if (parsedScriptScenes.length > 0 && plan && Array.isArray(plan.scenes)) {
-            plan.scenes = parsedScriptScenes.map((ps, idx) => {
-                const existing = plan.scenes[idx] || {};
-                return {
-                    id: ps.id,
-                    timeStart: ps.timeStart,
-                    timeEnd: ps.timeEnd,
-                    duration: ps.duration,
-                    headline: existing.headline || ps.visualConcept.slice(0, 35) || `SCÈNE ${ps.id}`,
-                    headlineAccent: existing.headlineAccent || '',
-                    subtitle: existing.subtitle || ps.visualConcept,
-                    voiceLine: ps.voiceLine,
-                    concept: ps.visualConcept || existing.concept || ''
-                };
-            });
-        }
-
-        checkpoint.plan = plan;
-        saveCheckpoint(checkpointPath, checkpoint);
-        logAndSaveStep('step_init', 'Plan narratif validé avec succès !', 22, `Plan validé : "${plan.title}" (${plan.scenes.length} scènes découpées)`, 'success');
-    }
+    const scriptDescriptions = new Map(projectScriptCatalog.map(script => [script.file, script.description]));
+    plan.requiredScripts = (plan.requiredScripts || [])
+        .filter(script => scriptDescriptions.has(script.file))
+        .map(script => ({ ...script, description: scriptDescriptions.get(script.file) }));
 
     // =========================================================================
     // ÉTAPE 2 : GESTION DE LA VOIX OFF & CALAGE TIMELINE
     // =========================================================================
+    if (hasVoice) {
+        plan.narration = String(plan.narration || plan.scenes.map(scene => scene.voiceLine || '').filter(Boolean).join(' ')).trim();
+        if (!plan.narration) {
+            throw new Error('La voix off est activée, mais le storyboard ne contient aucune narration. La génération est arrêtée.');
+        }
+    }
     let generatedVoiceRelPath = '';
     let voiceDurationSeconds = plan.targetDuration || 18.0;
 
     if (hasVoice) {
-        if (checkpoint.voice && checkpoint.voice.done && checkpoint.voice.path && fs.existsSync(path.resolve(ROOT_DIR, checkpoint.voice.path))) {
+        if (checkpoint.voice && checkpoint.voice.done && checkpoint.voice.path && fs.existsSync(path.resolve(USER_DATA_DIR, checkpoint.voice.path.replace(/^\.\.\//, '')))) {
             generatedVoiceRelPath = checkpoint.voice.path;
             voiceDurationSeconds = checkpoint.voice.duration || 18.0;
             logAndSaveStep('step_voice', 'Voix off déjà existante (Reprise)', 38, `[Reprise] Voix off réutilisée : ${generatedVoiceRelPath} (${voiceDurationSeconds.toFixed(1)}s)`, 'success');
@@ -1104,7 +808,8 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
                     ? `${assetPrefix}/Voix_Off/${channelId}/${payload.voiceover}`
                     : `${assetPrefix}/Voix_Off/${payload.voiceover}`);
 
-            const fullVoicePath = path.resolve(ROOT_DIR, generatedVoiceRelPath);
+            const fullVoicePath = path.resolve(USER_DATA_DIR, generatedVoiceRelPath.replace(/^\.\.\//, ''));
+            if (!fs.existsSync(fullVoicePath)) throw new Error(`Fichier de voix off introuvable : ${payload.voiceover}`);
             const exactDur = await getAudioDuration(fullVoicePath);
             if (exactDur) voiceDurationSeconds = exactDur;
             checkpoint.voice = { done: true, path: generatedVoiceRelPath, duration: voiceDurationSeconds };
@@ -1114,7 +819,7 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
             const engineToUse = (payload.voiceEngine || payload.voiceSource || 'edge').toLowerCase() === 'elevenlabs' ? 'elevenlabs' : 'edge';
             logAndSaveStep('step_voice', `Synthèse vocale IA (${engineToUse.toUpperCase()})...`, 28, `07_Scripts/generate_voice.cjs : génération de la narration vocale via ${engineToUse}...`, 'info');
             try {
-                const voiceDir = isChannel ? path.join(ROOT_DIR, '01_Assets', 'Voix_Off', channelId) : path.join(ROOT_DIR, '01_Assets', 'Voix_Off');
+                const voiceDir = isChannel ? path.join(USER_DATA_DIR, '01_Assets', 'Voix_Off', channelId) : path.join(USER_DATA_DIR, '01_Assets', 'Voix_Off');
                 ensureDir(voiceDir);
                 const voiceFile = `narration_${baseRawName}${suffix}.mp3`;
                 const fullVoicePath = path.join(voiceDir, voiceFile);
@@ -1142,12 +847,18 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
                     checkpoint.voice = { done: true, path: generatedVoiceRelPath, duration: voiceDurationSeconds };
                     saveCheckpoint(checkpointPath, checkpoint);
                     logAndSaveStep('step_voice', 'Voix off générée et mesurée avec succès !', 38, `Voix générée : ${voiceFile} (${voiceDurationSeconds.toFixed(1)}s)`, 'success');
+                } else {
+                    throw new Error('Le moteur vocal n’a pas créé le fichier audio attendu.');
                 }
             } catch (voiceErr) {
                 console.warn("[Voice TTS Warning] :", voiceErr.message);
-                logAndSaveStep('step_voice', 'Voix off synthétisée en mode résilient.', 38, `Mode résilient : ${voiceErr.message}`, 'warning');
+                throw new Error(`Échec de la génération de la voix off : ${voiceErr.message}. La vidéo est interrompue.`);
             }
         }
+    }
+
+    if (hasVoice && !generatedVoiceRelPath) {
+        throw new Error('La voix off était requise, mais aucun fichier audio valide n’a été produit. La vidéo est interrompue.');
     }
 
     // Durée totale calibrée
@@ -1181,8 +892,15 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
                     try { fs.writeFileSync(musicHistoryPath, fileName, 'utf8'); } catch (_) {}
                 }
             } catch (musicErr) {
-                console.warn('[Music Fetch Warning] :', musicErr.message);
+                throw new Error(`La musique demandée n’a pas pu être préparée : ${musicErr.message}. La vidéo est interrompue.`);
             }
+            if (!musicRelPath) {
+                throw new Error('La musique a été demandée, mais aucune piste valide n’a été trouvée. La vidéo est interrompue.');
+            }
+        }
+        const selectedMusicPath = path.resolve(USER_DATA_DIR, musicRelPath.replace(/^\.\.\//, ''));
+        if (!fs.existsSync(selectedMusicPath)) {
+            throw new Error(`La piste musicale sélectionnée est introuvable : ${path.basename(selectedMusicPath)}. La vidéo est interrompue.`);
         }
     }
 
@@ -1266,7 +984,7 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
             'stripe': 'stripe.com'
         };
 
-        const localLogosDir = path.join(ROOT_DIR, '01_Assets', 'Logos');
+        const localLogosDir = path.join(USER_DATA_DIR, '01_Assets', 'Logos');
         const fullNarrativeText = normalizeText(`${prompt} ${plan.narration || ''} ${customScript || ''}`);
         const promptWords = [...new Set(fullNarrativeText.split(/[^a-z0-9_-]+/).filter(w => w.length >= 3))];
 
@@ -1289,7 +1007,7 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
                 matchedRel = `${assetPrefix}/Logos/${localMatch}`;
             } else {
                 // 2. Téléchargement Iconify logos -> simple-icons -> brandfetch.cjs
-                const targetSvgPath = path.join(ROOT_DIR, '01_Assets', 'Logos', `${cSlug}.svg`);
+                const targetSvgPath = path.join(USER_DATA_DIR, '01_Assets', 'Logos', `${cSlug}.svg`);
                 try {
                     let ok = await downloadIconifySvg(cSlug, targetSvgPath);
                     if (!ok) ok = await downloadIconifySimpleIcon(cSlug, targetSvgPath);
@@ -1304,10 +1022,10 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
                         await execAsync(`node "${brandScript}" ${targetDom}`, 15000);
                         const cleanDom = targetDom.replace(/\./g, '_');
                         const candidates = [
-                            path.join(ROOT_DIR, '01_Assets', 'Logos', `${cSlug}.svg`),
-                            path.join(ROOT_DIR, '01_Assets', 'Logos', `${cSlug}_symbol.svg`),
-                            path.join(ROOT_DIR, '01_Assets', 'Logos', `${cleanDom}_favicon.png`),
-                            path.join(ROOT_DIR, '01_Assets', 'Logos', `${cSlug}_favicon.png`)
+                            path.join(USER_DATA_DIR, '01_Assets', 'Logos', `${cSlug}.svg`),
+                            path.join(USER_DATA_DIR, '01_Assets', 'Logos', `${cSlug}_symbol.svg`),
+                            path.join(USER_DATA_DIR, '01_Assets', 'Logos', `${cleanDom}_favicon.png`),
+                            path.join(USER_DATA_DIR, '01_Assets', 'Logos', `${cSlug}_favicon.png`)
                         ];
                         for (const cand of candidates) {
                             if (fs.existsSync(cand)) {
@@ -1328,10 +1046,8 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
             }
         }
 
-        // Blasons de Football (normalisation sans accents : barca == barça, classico -> real + barcelona)
-        try {
-            const { fetchFootballLogo } = require('./fetch_football_logo.cjs');
-            const clubMap = [
+        // Blasons de football : les clubs détectés sont téléchargés et leur réussite est vérifiée.
+        const clubMap = [
                 { keys: ['real madrid', 'real', 'clasico', 'classico'], query: 'Real Madrid' },
                 { keys: ['barcelona', 'barca', 'barcelone', 'clasico', 'classico'], query: 'Barcelona' },
                 { keys: ['manchester city', 'man city'], query: 'Manchester City' },
@@ -1346,24 +1062,35 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
                 { keys: ['inter'], query: 'Inter' },
                 { keys: ['ac milan', 'milan'], query: 'AC Milan' },
                 { keys: ['atletico'], query: 'Atletico Madrid' }
-            ];
-            const fullPromptAndScript = normalizeText(`${prompt} ${customScript} ${plan.title || ''} ${plan.narration || ''}`);
-            for (const club of clubMap) {
-                if (club.keys.some(k => new RegExp(`\\b${k}\\b`, 'i').test(fullPromptAndScript))) {
-                    try {
-                        const fbRes = await fetchFootballLogo(club.query);
-                        if (fbRes && fbRes.localPath && fs.existsSync(path.join(ROOT_DIR, fbRes.localPath))) {
-                            const clubSlug = path.basename(fbRes.localPath);
-                            const relPath = `${assetPrefix}/Logos/Football/${clubSlug}`;
-                            if (!downloadedFootballLogos.some(f => f.path === relPath)) {
-                                downloadedFootballLogos.push({ name: club.query, path: relPath });
-                                logAndSaveStep('step_assets', `Blason "${club.query}" prêt !`, 47, `Blason club : ${relPath}`, 'success');
-                            }
-                        }
-                    } catch (e) { }
+        ];
+        const fullPromptAndScript = normalizeText(`${prompt} ${customScript} ${plan.title || ''} ${plan.narration || ''}`);
+        const requestedClubs = clubMap.filter(club => club.keys.some(k => new RegExp(`\\b${k}\\b`, 'i').test(fullPromptAndScript)));
+        if (requestedClubs.length > 0) {
+            const { fetchFootballLogo } = require('./fetch_football_logo.cjs');
+            const footballLogoDir = path.join(USER_DATA_DIR, '01_Assets', 'Logos', 'Football');
+            for (const club of requestedClubs) {
+                logAndSaveStep('step_assets', `Recherche du blason : ${club.query}`, 44, `Source locale football-logos puis téléchargement vérifié si nécessaire.`, 'info');
+                try {
+                    const fbRes = await fetchFootballLogo(club.query, { outputDir: footballLogoDir });
+                    const fileExists = Boolean(fbRes?.localPath && fs.existsSync(fbRes.localPath));
+                    const fileSize = fileExists ? fs.statSync(fbRes.localPath).size : 0;
+                    if (!fileExists || fileSize < 1000) {
+                        throw new Error('Le fichier du blason est absent ou trop petit pour être valide.');
+                    }
+                    const clubSlug = path.basename(fbRes.localPath);
+                    const relPath = `${assetPrefix}/Logos/Football/${clubSlug}`;
+                    if (!downloadedFootballLogos.some(f => f.path === relPath)) {
+                        downloadedFootballLogos.push({ name: club.query, path: relPath, size: fileSize, fromCache: Boolean(fbRes.fromCache) });
+                    }
+                    logAndSaveStep('step_assets', `Blason prêt : ${club.query}`, 47, `${fbRes.fromCache ? 'Cache local' : 'Téléchargement confirmé'} ; ${fileSize} octets ; ${relPath}`, 'success');
+                } catch (assetErr) {
+                    logAndSaveStep('step_assets', `Échec du blason : ${club.query}`, 47, `Le blason demandé n’a pas été obtenu : ${assetErr.message}`, 'error');
+                    throw new Error(`Asset obligatoire indisponible (${club.query}) : ${assetErr.message}. La vidéo est interrompue au lieu d’inventer un blason.`);
                 }
             }
-        } catch (e) { }
+        } else {
+            logAndSaveStep('step_assets', 'Aucun blason de club identifié', 44, 'Aucun club reconnu dans le prompt ou le storyboard ; aucun téléchargement de logo sportif lancé.', 'info');
+        }
 
         // Drapeaux
         let flagTarget = plan.toolsNeeded?.country;
@@ -1405,6 +1132,12 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
             } catch (e) { }
         }
 
+        const preparedAssetCount = downloadedBrandLogos.length + downloadedFootballLogos.length +
+            Number(Boolean(downloadedLogoPath && downloadedBrandLogos.length === 0)) +
+            Number(Boolean(downloadedFlagPath)) + Number(Boolean(downloadedMapPath)) + Number(Boolean(downloadedWebCapturePath));
+        logAndSaveStep('step_assets', 'Recherche des assets terminée', 50,
+            `${preparedAssetCount} asset(s) externe(s) vérifié(s) ; ${userUploadedAssets.length} asset(s) fourni(s) par l’utilisateur. Aucun élément non trouvé n’est présenté comme téléchargé.`,
+            'info');
         checkpoint.assets = {
             done: true,
             downloaded: {
@@ -1491,10 +1224,21 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
     if (hasSfx) {
         try {
             logAndSaveStep('step_assets', 'Préparation des Effets Sonores (SFX)...', 48, 'Mise en cache des bruitages haute fidélité...', 'info');
-            sfxMap = await ensureSfxCollection(['whoosh', 'pop', 'click', 'ding', 'keyboard']);
+            sfxMap = await ensureSfxCollection(['whoosh', 'pop', 'click', 'ding', 'keyboard'], videosTargetDir);
+            const missingSfx = Object.entries(sfxMap).filter(([, relativePath]) =>
+                !fs.existsSync(path.resolve(videosTargetDir, relativePath))
+            ).map(([name]) => name);
+            if (missingSfx.length > 0) {
+                throw new Error(`Fichiers SFX absents après préparation : ${missingSfx.join(', ')}`);
+            }
         } catch (sfxErr) {
-            console.warn('[AI Director] Avertissement SFX:', sfxErr.message);
+            throw new Error(`Les effets sonores demandés n’ont pas pu être préparés : ${sfxErr.message}. La vidéo est interrompue.`);
         }
+        if (!sfxMap || Object.keys(sfxMap).length === 0) {
+            throw new Error('Les effets sonores ont été demandés, mais aucun fichier valide n’a été préparé. La vidéo est interrompue.');
+        }
+        logAndSaveStep('step_assets', 'Effets sonores vérifiés', 50,
+            `${Object.keys(sfxMap).length} fichiers SFX présents sur disque et prêts pour les scènes.`, 'success');
     }
 
     // =========================================================================
@@ -1546,19 +1290,18 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
                 skillsDirectives,
                 templateDirectives,
                 researchSummary: researchBrief?.summary || '',
+                requiredScripts: plan.requiredScripts || [],
                 channelBrandKit: payload.channelBrandKit || null,
                 hasVoice,
                 hasSfx,
                 preferredAi
             });
         } catch (scErr) {
-            console.warn(`[Scene ${scNum} Fallback] :`, scErr.message);
-            logAndSaveStep('step_scenes', `Scène ${scNum}/${totalScenes} en mode secours...`, scenePercent, `⚠️ Scène ${scNum} : bascule sur générateur visuel de secours (${scErr.message})`, 'warning');
-            sceneCode = buildFallbackScene(scNum, totalScenes, currentScPlan, format, accentColor, availableAssetsList, isLight, plan.title);
+            throw new Error(`Échec de génération de la scène ${scNum}/${totalScenes} : ${scErr.message}. La vidéo est interrompue, aucune scène de remplacement ne sera inventée.`);
         }
 
         if (!sceneCode || !sceneCode.htmlContent) {
-            sceneCode = buildFallbackScene(scNum, totalScenes, currentScPlan, format, accentColor, availableAssetsList, isLight, plan.title);
+            throw new Error(`La scène ${scNum}/${totalScenes} est vide ou invalide. La vidéo est interrompue, aucune scène de remplacement ne sera créée.`);
         }
 
         // Sanitisation
@@ -1595,7 +1338,7 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
 
     let subtitleCues = [];
     if (showSubtitles) {
-        const rawText = plan.narration || `${prompt}. Composition créée avec AutoFrame.`;
+        const rawText = plan.narration;
         const speechStart = 0.35;
         const speechEnd = Math.max(speechStart + 1.2, voiceDurationSeconds - 0.25);
         const availableDuration = speechEnd - speechStart;
@@ -2261,19 +2004,23 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
     // Assemblage automatique de la bande-son master (_master_soundtrack.wav) pour render.cjs et le Studio
     if (hasVoice || hasMusic) {
         try {
-            const masterSoundtrackDir = path.join(ROOT_DIR, '01_Assets', 'Audio_Mix');
+            const masterSoundtrackDir = path.join(USER_DATA_DIR, '01_Assets', 'Audio_Mix');
             ensureDir(masterSoundtrackDir);
             const masterSoundtrackPath = path.join(masterSoundtrackDir, finalFileName.replace(/\.html$/i, '_master_soundtrack.wav'));
 
             const voiceFullPath = (hasVoice && generatedVoiceRelPath)
-                ? path.join(ROOT_DIR, generatedVoiceRelPath.replace(/^\.\.\//, ''))
-                : (payload.voiceover ? path.join(ROOT_DIR, '01_Assets', 'Voix_Off', payload.voiceover) : '');
+                ? path.join(USER_DATA_DIR, generatedVoiceRelPath.replace(/^\.\.\//, ''))
+                : (payload.voiceover ? path.join(USER_DATA_DIR, '01_Assets', 'Voix_Off', payload.voiceover) : '');
 
             const musicFullPath = (hasMusic && musicRelPath)
-                ? path.join(ROOT_DIR, musicRelPath.replace(/^\.\.\//, ''))
+                ? path.join(USER_DATA_DIR, musicRelPath.replace(/^\.\.\//, ''))
                 : '';
 
             const buildSoundtrackScript = path.join(__dirname, 'build_soundtrack.cjs');
+            if (!fs.existsSync(buildSoundtrackScript)) throw new Error('Le script de mixage audio est introuvable.');
+            if ((hasVoice && !fs.existsSync(voiceFullPath)) || (hasMusic && !fs.existsSync(musicFullPath))) {
+                throw new Error('Un fichier audio demandé est introuvable avant le mixage.');
+            }
             if (fs.existsSync(buildSoundtrackScript) && (fs.existsSync(voiceFullPath) || fs.existsSync(musicFullPath))) {
                 let cmd = `node "${buildSoundtrackScript}" --out "${masterSoundtrackPath}" --duration ${totalVideoDuration.toFixed(2)} --fade-out 2.2`;
                 if (fs.existsSync(voiceFullPath)) cmd += ` --voice "${voiceFullPath}"`;
@@ -2282,15 +2029,37 @@ Veille à ce que chaque scène dans "scenes" reprenne exactement les tranches de
                 console.log(`[AI Director] Bande-son master assemblée avec succès : ${path.basename(masterSoundtrackPath)}`);
             }
         } catch (audioMuxErr) {
-            console.warn('[AI Director] Avertissement assemblage soundtrack master :', audioMuxErr.message);
+            throw new Error(`Le mixage audio final a échoué : ${audioMuxErr.message}. La vidéo est interrompue.`);
         }
     }
 
+    if (!fs.existsSync(finalFilePath)) {
+        throw new Error('Le fichier final n’existe pas après écriture. La création ne peut pas être déclarée terminée.');
+    }
+    const finalFileStats = fs.statSync(finalFilePath);
+    if (!finalFileStats.isFile() || finalFileStats.size < 100) {
+        throw new Error('Le fichier final est absent ou incomplet. La création ne peut pas être déclarée terminée.');
+    }
+    const savedHtmlHead = fs.readFileSync(finalFilePath, 'utf8').slice(0, 1200);
+    if (!/<html\b/i.test(savedHtmlHead) || savedHtmlHead.includes('STATUT TEMPORAIRE : CRÉATION EN COURS PAR L\'IA')) {
+        throw new Error('Le fichier final n’a pas passé la vérification de contenu HTML. La création est interrompue.');
+    }
+
+    logAndSaveStep('step_final', 'Vérification de la composition écrite', 99,
+        `Fichier HTML présent et vérifié (${finalFileStats.size} octets) : ${relVideoPath}.`, 'info');
+    const completionMessage = `Composition HTML vérifiée et prête pour le Studio : ${relVideoPath}.`;
     checkpoint.status = 'completed';
     checkpoint.progress = 100;
+    checkpoint.phaseLabel = 'Composition HTML vérifiée';
+    checkpoint.currentStep = 'step_final';
+    checkpoint.lastUpdated = Date.now();
+    checkpoint.logs.push({ time: new Date().toTimeString().split(' ')[0], text: completionMessage, type: 'success' });
     saveCheckpoint(checkpointPath, checkpoint);
-
-    logAndSaveStep('step_final', 'Composition 100% prête pour le Studio !', 100, `✓ Vidéo finalisée : ${relVideoPath}. Accès au Studio prêt.`, 'success');
+    onProgress('step_final', checkpoint.phaseLabel, 100, completionMessage, 'success', {
+        steps: pipelineSteps,
+        targetVideo: relVideoPath,
+        fileName: finalFileName
+    });
 
     return {
         success: true,

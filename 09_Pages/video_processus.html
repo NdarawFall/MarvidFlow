@@ -590,8 +590,8 @@
                         <div class="process-badges">
                             <span class="badge-pill" id="badgeChannel">Chaîne : Aucune</span>
                             <span class="badge-pill" id="badgeFormat">Format : 16:9</span>
-                            <span class="badge-pill" id="badgeAudio">Audio : Voix off + Musique</span>
-                            <span class="badge-pill" id="badgeSubtitles">Sous-titres : Oui</span>
+                            <span class="badge-pill" id="badgeAudio">Audio : paramètres en attente</span>
+                            <span class="badge-pill" id="badgeSubtitles">Sous-titres : paramètres en attente</span>
                             <span class="badge-pill" id="badgeScript" style="display:none; border-color: rgba(239, 68, 68, 0.4); color: #f87171; font-weight:700;">📜 Script : Horodaté</span>
                             <span class="badge-pill" id="badgeTotalSteps" style="border-color: rgba(255, 255, 255, 0.18); color: #ffffff; font-weight:600;">-- étapes actives</span>
                         </div>
@@ -638,7 +638,7 @@
                     <span>Composition créée avec succès !</span>
                 </div>
                 <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;" id="completionSubtext">
-                    Redirection vers le Studio dans quelques secondes...
+                    La composition a été créée. Vérification de son apparition dans la bibliothèque…
                 </div>
             </div>
             <div style="display:flex; align-items:center; gap:10px;" id="completionActions">
@@ -667,7 +667,7 @@
             line.className = 'terminal-line';
             line.innerHTML = `
                 <span class="terminal-time">${getTimeString()}</span>
-                <span class="terminal-text ${type}">[AI] ${message}</span>
+                <span class="terminal-text ${type}">[PIPELINE] ${message}</span>
             `;
             box.appendChild(line);
             box.scrollTop = box.scrollHeight;
@@ -758,14 +758,12 @@
                 localStorage.removeItem('vibeeditor_pending_creation');
 
                 if (!payload || !payload.prompt) {
-                    payload = {
-                        fileName: 'video_' + Date.now().toString().slice(-6),
-                        prompt: 'Composition motion design automatique',
-                        format: '16:9',
-                        audioSetup: 'full_mix',
-                        subtitles: true,
-                        images: []
-                    };
+                    logToTerminal('❌ Aucune configuration reçue. Aucune vidéo ne sera créée.', 'error');
+                    updateProgress(0, 'Création impossible');
+                    showResumeBar('Création impossible — vidéo non créée', 'Aucun prompt ou réglage de création n’a été transmis. Retourne au formulaire et relance la création.');
+                    const retryButton = document.getElementById('btnResumeCreation');
+                    if (retryButton) retryButton.style.display = 'none';
+                    return;
                 }
             }
 
@@ -807,16 +805,11 @@
                 document.getElementById('badgeChannel').textContent = queryChannel ? `Chaîne : ${queryChannel}` : (queryVideo.startsWith('03_Chaines/') ? 'Chaîne assignée' : 'Chaîne : Aucune (Autonome)');
             }
 
-            // Étapes initiales par défaut
-            const initialSteps = [
-                { id: 'step_init', title: 'Initialisation du pipeline IA', desc: 'Configuration de la vidéo et calibrage du canvas.' },
-                { id: 'step_skills', title: 'Lecture & Application des Skills (00_Skills/)', desc: 'Chargement des règles de design 80/20, 60/30/10 et physique 2D.' },
-                { id: 'step_prompt', title: 'Réflexion, Direction Artistique & Découpage Narratif (Gemini)', desc: 'Analyse du brief narratif et scénarisation.' },
-                { id: 'step_gsap_code', title: 'Génération Dynamique du Code (HTML, CSS & GSAP)', desc: 'Conception vectorielle et programmation de l\'animation.' },
-                { id: 'step_disk_save', title: 'Sauvegarde Physique Intégrale', desc: 'Écriture du fichier vidéo unique (sans fichier loose).' },
-                { id: 'step_studio_ready', title: 'Finalisation & Ouverture dans le Studio', desc: 'Liaison directe avec le Studio de montage.' }
-            ];
-            renderPipelineSteps(initialSteps);
+            renderPipelineSteps([
+                { id: 'step_init', title: 'En attente des étapes réelles du serveur', desc: 'Aucune étape n’est marquée terminée avant confirmation du pipeline.' }
+            ]);
+            const pendingStepsBadge = document.getElementById('badgeTotalSteps');
+            if (pendingStepsBadge) pendingStepsBadge.textContent = 'Étapes en attente';
             setStepDomState('step_init', 'active', 'En cours...');
 
             if (isMonitoringMode) {
@@ -844,7 +837,12 @@
                         throw new Error(startData.error || 'Erreur initialisation backend');
                     }
                 } catch(startErr) {
-                    logToTerminal(`Avertissement connexion backend : ${startErr.message}`, 'warning');
+                    logToTerminal(`Échec du démarrage du pipeline : ${startErr.message}`, 'error');
+                    updateProgress(0, 'Impossible de démarrer');
+                    showResumeBar('Échec du démarrage — vidéo non créée', startErr.message);
+                    const retryButton = document.getElementById('btnResumeCreation');
+                    if (retryButton) retryButton.style.display = 'none';
+                    return;
                 }
             }
 
@@ -915,7 +913,7 @@
                         updateProgress(statusData.progress || 20, 'Génération interrompue');
                         const curStep = document.getElementById(`step_item_${statusData.currentStep || 'step_prompt'}`);
                         if (curStep) curStep.classList.add('error');
-                        showResumeBar('Génération Interrompue', (statusData.error || 'Une erreur est survenue.') + ' — Les étapes validées sont conservées, vous pouvez reprendre.');
+                        showResumeBar('Échec de génération — vidéo non créée', `Cause : ${statusData.error || 'une erreur est survenue'}. Corrige la cause puis réessaie.`);
                         return;
                     }
                 } catch(pollErr) {
@@ -928,8 +926,31 @@
                 targetVideoPath = payload.isClient ? `Clients/${payload.clientName}/${payload.fileName}.html` : (payload.channelId ? `03_Chaines/${payload.channelId}/${payload.fileName}.html` : `04_Videos/${payload.fileName}.html`);
             }
 
-            updateProgress(100, 'Vidéo prête à être montée !');
-            logToTerminal(`✓ Processus 100% terminé ! Accès au Studio prêt.`, 'success');
+            let libraryEntryConfirmed = false;
+            if (targetVideoPath) {
+                logToTerminal('Vérification de la présence du fichier dans la bibliothèque du Studio…', 'info');
+                for (let attempt = 0; attempt < 12 && !libraryEntryConfirmed; attempt++) {
+                    try {
+                        const filesRes = await fetch(`/api/files?t=${Date.now()}`, { cache: 'no-store' });
+                        if (filesRes.ok) {
+                            const filesData = await filesRes.json();
+                            const normalizePath = value => String(value || '').split(/[\\/]+/).filter(Boolean).join('/');
+                            libraryEntryConfirmed = (filesData.videos || []).some(item =>
+                                normalizePath(typeof item === 'string' ? item : item.path) === normalizePath(targetVideoPath)
+                            );
+                        }
+                    } catch (_) {}
+                    if (!libraryEntryConfirmed) await new Promise(resolve => setTimeout(resolve, 500));
+                }
+                if (libraryEntryConfirmed) {
+                    logToTerminal('Fichier confirmé dans la bibliothèque du Studio.', 'success');
+                } else {
+                    logToTerminal('Le pipeline a créé le fichier, mais la bibliothèque ne l’a pas encore confirmé. La redirection automatique est suspendue.', 'warning');
+                }
+            }
+
+            updateProgress(100, 'Composition créée et vérifiée');
+            logToTerminal('Composition vidéo créée. Le fichier HTML est prêt pour le Studio.', 'success');
 
             if (targetVideoPath) {
                 localStorage.setItem('hyperstudio_cached_active_video', targetVideoPath);
@@ -940,18 +961,15 @@
             document.getElementById('btnGoStudio').href = studioUrl;
             document.getElementById('completionBar').classList.add('show');
 
-            // Redirection automatique fluide
-            let countdown = 2;
             const subtext = document.getElementById('completionSubtext');
-            const interval = setInterval(() => {
-                countdown--;
-                if (countdown > 0) {
-                    subtext.textContent = `Redirection automatique dans ${countdown} seconde${countdown > 1 ? 's' : ''}...`;
-                } else {
-                    clearInterval(interval);
-                    window.location.href = studioUrl;
-                }
-            }, 1000);
+            if (subtext) {
+                subtext.textContent = libraryEntryConfirmed
+                    ? 'Le fichier est visible dans la bibliothèque. Ouverture du Studio…'
+                    : 'Le fichier a été créé. La bibliothèque du Studio n’a pas confirmé sa présence : vérifie-la avant de continuer.';
+            }
+            if (libraryEntryConfirmed) {
+                setTimeout(() => { window.location.href = studioUrl; }, 900);
+            }
         }
 
         function showResumeBar(title, subtext) {

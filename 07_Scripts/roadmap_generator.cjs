@@ -14,8 +14,10 @@ const path = require('path');
 const { callAiKomboWithMeta } = require('./ai_kombo.cjs');
 const {
     loadCondensedRulesAndSkills,
+    loadProjectScriptCatalog,
     scanRelevantLocalAssets,
-    performWebResearch
+    performWebResearch,
+    resolveAudioRequirements
 } = require('./video_context.cjs');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -29,9 +31,7 @@ function formatAiRoadmapToMarkdown(aiData, payload, extra = {}) {
     const format = payload.format || aiData.format || '16:9';
     const style = payload.style || payload.template || aiData.style || 'none';
     const audioSetup = payload.audioSetup || 'none';
-    const hasVoice = (audioSetup === 'voice_only' || audioSetup === 'full_mix');
-    const hasMusic = (audioSetup === 'music_only' || audioSetup === 'full_mix');
-    const hasSfx = (audioSetup === 'full_mix') || /effet[s]?\s*sonore|sfx|bruitage/i.test(prompt);
+    const { hasVoice, hasMusic, hasSfx } = resolveAudioRequirements(audioSetup, prompt);
     const showSubtitles = Boolean(payload.subtitles) && hasVoice;
     const nowStr = new Date().toLocaleString('fr-FR', { timeZone: 'UTC', dateStyle: 'full', timeStyle: 'medium' });
 
@@ -71,8 +71,12 @@ function formatAiRoadmapToMarkdown(aiData, payload, extra = {}) {
         const screenText = (sc.on_screen_text || sc.headline || '').trim();
         const visualDesc = (sc.visual_description || sc.visual || sc.visual_format || 'Composition cinématique dynamique').trim();
         const voiceText = hasVoice
-            ? ((sc.voice_over || sc.voiceover || sc.text || '').trim() || '(Narration continue)')
+            ? (sc.voice_over || sc.voiceover || sc.text || '').trim()
             : `(Sans voix off)${screenText ? ` — Texte écran : « ${screenText} »` : ''}`;
+
+        if (hasVoice && !voiceText) {
+            throw new Error(`Le storyboard IA ne fournit pas le texte de voix off pour la scène ${id}.`);
+        }
 
         return {
             id,
@@ -104,6 +108,17 @@ function formatAiRoadmapToMarkdown(aiData, payload, extra = {}) {
             integration: ast.integration || ast.usage || 'Apparition fluide synchronisée.'
         };
     });
+
+    const catalogFiles = new Map((extra.scriptCatalog || []).map(script => [script.file, script.description]));
+    const requiredScripts = (Array.isArray(aiData.required_scripts) ? aiData.required_scripts : [])
+        .map(item => typeof item === 'string' ? { file: item, reason: '' } : item)
+        .filter(item => item && catalogFiles.has(item.file))
+        .filter((item, idx, all) => all.findIndex(candidate => candidate.file === item.file) === idx)
+        .map(item => ({
+            file: item.file,
+            description: catalogFiles.get(item.file),
+            reason: String(item.reason || '').trim()
+        }));
 
     // Normalisation des B-Rolls
     const rawBrolls = Array.isArray(aiData.brolls_needed) ? aiData.brolls_needed : (Array.isArray(aiData.brolls) ? aiData.brolls : []);
@@ -156,6 +171,7 @@ function formatAiRoadmapToMarkdown(aiData, payload, extra = {}) {
         colorPalette,
         scenes,
         assets,
+        requiredScripts,
         brolls,
         soundDesign,
         payload: payload || {},
@@ -188,6 +204,7 @@ function renderMarkdownDocument(params) {
         colorPalette,
         scenes,
         assets = [],
+        requiredScripts = [],
         brolls = [],
         soundDesign,
         payload = {},
@@ -234,6 +251,10 @@ function renderMarkdownDocument(params) {
         ? brolls.map(br => `* **${br.plan}** : *${br.desc}*${br.query ? ` — Recherche : \`${br.query}\`` : ''}`).join('\n')
         : '* Aucun B-Roll externe requis (composition 100% motion design / assets locaux).';
 
+    const scriptsBlock = requiredScripts.length > 0
+        ? requiredScripts.map(script => `- \`${script.file}\` — ${script.description}${script.reason ? ` **Pourquoi :** ${script.reason}` : ''}`).join('\n')
+        : '* Aucun script utilitaire dédié nécessaire ; la composition utilise le moteur principal de création vidéo.';
+
     const rulesBlock = visualRules.map((r, idx) => `${idx + 1}. **${r}**`).join('\n');
     const sfxList = soundDesign.sfx.length > 0
         ? soundDesign.sfx.map(x => `\`${x}\``).join(', ')
@@ -275,7 +296,7 @@ function renderMarkdownDocument(params) {
 
     const researchBlock = (researchBrief && researchBrief.hasResults)
         ? `\n---\n\n## 🔍 Données & Recherches Web Vérifiées\n${researchBrief.summary}\n${researchBrief.sources?.length ? `\n* **Sources** : ${researchBrief.sources.join(' • ')}` : ''}\n`
-        : '';
+        : '\n---\n\n## 🔍 Recherche Web\nAucun résultat vérifiable n’a été obtenu pour ce sujet. Le storyboard ne doit donc pas avancer de dates, chiffres ou faits précis non sourcés.\n';
 
     return `# 📋 FEUILLE DE ROUTE DE PRODUCTION IA — MARVIDFLOW
 > **Document de cadrage unique généré par l'IA avant toute mise en production.**
@@ -316,19 +337,24 @@ ${assetsBlock}
 
 ---
 
-## 📹 5. B-Rolls & Séquences Vidéos Requises
+## 🧰 5. Scripts du projet à mobiliser
+${scriptsBlock}
+
+---
+
+## 📹 6. B-Rolls & Séquences Vidéos Requises
 ${brollsBlock}
 
 ---
 
-## 🔊 6. Conception Sonore
+## 🔊 7. Conception Sonore
 * **Musique** : ${hasMusic ? soundDesign.musicGenre : 'Aucune musique'}
 * **Mixage & Normalisation** : ${soundDesign.mixConfig}
 * **Effets Sonores (SFX)** : ${sfxList}
 
 ---
 
-## ✅ 7. Validation & Mise en Production
+## ✅ 8. Validation & Mise en Production
 * Vous pouvez modifier directement ce texte ou ajuster les scènes et timecodes ci-dessus.
 * Cliquez sur **« Valider et Lancer la Production 🚀 »** pour démarrer l'assemblage.
 `;
@@ -387,6 +413,7 @@ function parseRoadmapMarkdown(md) {
             fontBody: 'Inter'
         },
         scenes: [],
+        requiredScripts: [],
         stickers: [],
         brolls: [],
         soundDesign: {}
@@ -423,23 +450,40 @@ function parseRoadmapMarkdown(md) {
     const lines = md.split('\n');
     let insideScenesTable = false;
     let insideBrolls = false;
+    let insideRequiredScripts = false;
 
     lines.forEach(line => {
         const trimmed = line.trim();
         if (trimmed.includes('Découpage Séquentiel')) {
             insideScenesTable = true;
             insideBrolls = false;
+            insideRequiredScripts = false;
+            return;
+        }
+        if (trimmed.includes('Scripts du projet à mobiliser')) {
+            insideScenesTable = false;
+            insideBrolls = false;
+            insideRequiredScripts = true;
             return;
         }
         if (trimmed.includes('B-Rolls & Séquences Vidéos')) {
             insideScenesTable = false;
             insideBrolls = true;
+            insideRequiredScripts = false;
             return;
         }
-        if ((insideScenesTable || insideBrolls) && trimmed.startsWith('## ')) {
+        if ((insideScenesTable || insideBrolls || insideRequiredScripts) && trimmed.startsWith('## ')) {
             insideScenesTable = false;
             insideBrolls = false;
+            insideRequiredScripts = false;
             return;
+        }
+
+        if (insideRequiredScripts) {
+            const scriptMatch = trimmed.match(/^[-*]\s*`([^`]+)`\s*[—–:-]\s*(.*)$/);
+            if (scriptMatch) {
+                result.requiredScripts.push({ file: scriptMatch[1].trim(), reason: scriptMatch[2].trim() });
+            }
         }
 
         if (insideScenesTable && trimmed.startsWith('|') && trimmed.includes('|')) {
@@ -533,9 +577,8 @@ async function generateRoadmap(payload) {
     const scriptText = (payload.customScript || payload.script || '').trim();
     const hasCustomScript = Boolean(payload.hasCustomScript || scriptText.length > 0);
     const audioSetup = payload.audioSetup || 'none';
-    const hasVoice = (audioSetup === 'voice_only' || audioSetup === 'full_mix');
-    const hasMusic = (audioSetup === 'music_only' || audioSetup === 'full_mix');
-    const hasSfx = (audioSetup === 'full_mix') || /effet[s]?\s*sonore|sfx|bruitage/i.test(promptText);
+    const audioRequirements = resolveAudioRequirements(audioSetup, promptText);
+    const { hasVoice, hasMusic, hasSfx } = audioRequirements;
     const showSubtitles = Boolean(payload.subtitles) && hasVoice;
 
     // 1. Durée ciblée : priorité aux timestamps du script utilisateur, puis au prompt, sinon 18s
@@ -556,6 +599,7 @@ async function generateRoadmap(payload) {
 
     // 2. Exécution en parallèle : Recherche Web + Scan des Assets locaux + Chargement condensé Règles & Skills
     const skillsCtx = loadCondensedRulesAndSkills(promptText, scriptText, payload);
+    const scriptCatalog = loadProjectScriptCatalog();
     const localAssets = scanRelevantLocalAssets(promptText, scriptText, payload, '../01_Assets');
     const researchBrief = await performWebResearch(promptText, scriptText);
 
@@ -605,9 +649,13 @@ ${skillsCtx.text}
 RÈGLES DE SCÉNARISATION :
 1. DÉCOUPAGE ORGANIQUE ASYMÉTRIQUE : Jamais de tranches uniformes monotones. Adapte le nombre et la durée des scènes pour totaliser exactement ${requestedDurationSec}s.
 2. VARIÉTÉ VISUELLE (Règle 36) : Chaque scène doit avoir une structure différente (Hero reveal, Duel split-screen, Stats/compteur, Carte/3D/B-Roll, Climax).
-3. DONNÉES FACTUELLES : Si une recherche web est fournie ci-dessous, utilise UNIQUEMENT les vraies dates, équipes, faits et chiffres vérifiés — interdiction d'inventer une fausse date ou donnée.
+3. DONNÉES FACTUELLES : N'invente jamais une date, un chiffre, une citation ou un événement. Toute affirmation factuelle récente ou précise doit être appuyée par les résultats Web fournis. Si les résultats ne suffisent pas, reste général et signale l'information manquante au lieu de la deviner.
 4. AUDIO & SOUS-TITRES : Respecte strictement audioSetup="${audioSetup}" (hasVoice=${hasVoice}, hasMusic=${hasMusic}, hasSfx=${hasSfx}, subtitles=${showSubtitles}).
 ${bgRule}
+
+CATALOGUE AUTORISÉ DES SCRIPTS DU PROJET (nom et description seulement) :
+${scriptCatalog.map(script => `- ${script.file} : ${script.description}`).join('\n')}
+Choisis uniquement les scripts réellement utiles parmi cette liste. Ne prétends pas avoir lu leur code et n'invente aucun nom. Si aucun script spécialisé n'est utile, retourne un tableau vide.
 
 Réponds UNIQUEMENT par un objet JSON valide avec ce schéma exact :
 {
@@ -643,6 +691,9 @@ Réponds UNIQUEMENT par un objet JSON valide avec ce schéma exact :
       "integration": "Comment il apparaît et s'anime dans la scène"
     }
   ],
+  "required_scripts": [
+    { "file": "nom exact présent dans le catalogue", "reason": "Pourquoi ce script est utile à cette vidéo" }
+  ],
   "brolls_needed": [
     {
       "scene_number": 1,
@@ -672,27 +723,39 @@ ${scriptInstruction}
 ASSETS LOCAUX DÉJÀ DISPONIBLES (01_Assets/ & Uploads utilisateur) :
 ${localAssets.formattedLines.length > 0 ? localAssets.formattedLines.join('\n') : '- Aucun asset spécifique pré-uploadé (utiliser recherche logos/icônes/SVG/3D selon besoin).'}
 
+CATALOGUE DES SCRIPTS (choisir par description, sans ouvrir leur code) :
+${scriptCatalog.map(script => `- ${script.file} : ${script.description}`).join('\n')}
+
 ${researchBrief.hasResults ? `RÉSULTATS DE RECHERCHE WEB EN DIRECT (FAITS VÉRIFIÉS) :\n${researchBrief.summary}` : ''}
 
 Génère l'objet JSON du storyboard complet :`;
 
-    const preferredAi = payload.preferredAi || 'kombo';
+    const preferredAi = 'kombo';
     const aiResult = await callAiKomboWithMeta(systemPrompt, userPrompt, 0.7, preferredAi);
     const aiResponse = aiResult.data;
     const engineUsed = `${aiResult.provider} (${aiResult.model})`;
 
     let md = '';
-    if (aiResponse && typeof aiResponse === 'object' && Array.isArray(aiResponse.scenes) && aiResponse.scenes.length > 0) {
+    if (aiResponse && typeof aiResponse === 'object' && Array.isArray(aiResponse.scenes) && aiResponse.scenes.length > 0 && Array.isArray(aiResponse.required_scripts) && Array.isArray(aiResponse.assets_needed)) {
+        const incompleteSceneIndex = aiResponse.scenes.findIndex(scene =>
+            !String(scene.visual_format || scene.format || '').trim() ||
+            !String(scene.visual_description || scene.visual || '').trim() ||
+            !String(scene.animation_active || scene.animation || '').trim() ||
+            (!scene.timecode && !Number.isFinite(Number(scene.duration_sec || scene.duration))) ||
+            (hasVoice && !String(scene.voice_over || scene.voiceover || scene.text || '').trim())
+        );
+        if (incompleteSceneIndex >= 0) {
+            throw new Error(`Le storyboard IA est incomplet (scène ${incompleteSceneIndex + 1}). Aucune scène générique ne sera ajoutée.`);
+        }
         console.log(`[Roadmap AI] Feuille de route générée via ${engineUsed} (${aiResponse.scenes.length} scènes).`);
         md = formatAiRoadmapToMarkdown(aiResponse, payload, {
             researchBrief,
             localAssets: localAssets.matchedAssets,
+            scriptCatalog,
             engineUsed
         });
-    } else if (typeof aiResponse === 'string' && aiResponse.includes('# 📋 FEUILLE DE ROUTE')) {
-        md = aiResponse.trim().replace(/^```markdown\s*/i, '').replace(/```$/i, '').trim();
     } else {
-        throw new Error("L'IA n'a pas retourné une structure de scènes valide pour la feuille de route.");
+        throw new Error("La génération du storyboard a échoué : la réponse IA doit fournir des scènes, une liste des scripts et un inventaire des assets requis. Aucune vidéo générique ne sera créée.");
     }
 
     const targetDir = path.dirname(ROADMAP_PATH);

@@ -1498,14 +1498,10 @@
                     <span>1. Prompt Général</span>
                 </span>
                 <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                    <!-- SÉLECTEUR DU MOTEUR IA (Kombo Automatique, Gemini) -->
+                    <!-- Moteur IA fixé sur Kombo -->
                     <div style="display: flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.05); padding: 3px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12);">
                         <svg class="icon" viewBox="0 0 24 24" style="width: 13px; height: 13px; color: #3b82f6;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-                        <label for="selectAiEngine" style="font-size: 11px; font-weight: 600; color: #a3a3a3; cursor: pointer; white-space: nowrap;">Moteur IA :</label>
-                        <select id="selectAiEngine" class="form-select" onchange="onAiEngineChanged(this.value)" style="padding: 2px 8px; font-size: 11.5px; height: 26px; min-width: 175px; background: transparent; border: none; color: #ffffff; cursor: pointer; font-weight: 600;">
-                            <option value="kombo" style="background:#14161b; color:#ffffff;" selected>⚡ Kombo IA (Automatique)</option>
-                            <option value="gemini" style="background:#14161b; color:#ffffff;">Google Gemini</option>
-                        </select>
+                        <span style="font-size: 11.5px; color: #ffffff; font-weight: 600; white-space: nowrap;">⚡ Moteur IA : Kombo (automatique)</span>
                     </div>
 
                     <span class="folder-badge" style="background: rgba(255, 255, 255, 0.08); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.2);">Étape 1 / 2</span>
@@ -2370,7 +2366,7 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
 
         <!-- BOUTON LARGE FEUILLE DE ROUTE IA (RÈGLE FEUILLE DE ROUTE UNIQUE DANS 09_Pages) -->
         <div style="margin-top: 14px; margin-bottom: 24px; width: 100%;">
-            <button type="button" id="btnRoadmapTrigger" class="btn-roadmap-wide" onclick="window.openRoadmapModal && window.openRoadmapModal()" disabled
+            <button type="button" id="btnRoadmapTrigger" class="btn-roadmap-wide" disabled
                 style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 22px 28px; border-radius: 14px; font-weight: 700; font-size: 17px; letter-spacing: 0.2px; cursor: not-allowed; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);">
                 <span id="btnRoadmapText">Valider le storyboard</span>
                 <span id="btnRoadmapBadge" style="display: none; background: #10b981; color: #ffffff; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 6px; letter-spacing: 0.5px; text-transform: uppercase;">Prête</span>
@@ -3283,7 +3279,7 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                         <svg class="icon" viewBox="0 0 24 24" style="width: 12px; height: 12px;"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>
                         <span>09_Pages/feuille_de_route.md</span>
                     </span>
-                    <span class="roadmap-generator-chip">⚡ Généré par Gemini 3.5 Flash Lite</span>
+                    <span class="roadmap-generator-chip">⚡ Généré par Kombo IA</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <button type="button" class="roadmap-tool-btn" onclick="copyRoadmapContent()">

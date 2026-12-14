@@ -325,8 +325,8 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 btn.disabled = false;
                 if (hint) {
                     hint.textContent = hasCustomScript
-                        ? 'Prompt et Script manuel détectés ! Prêt pour la génération IA.'
-                        : 'Prompt prêt ! L\'IA va concevoir le script, la voix et la vidéo.';
+                        ? 'Prompt et script manuel détectés ! Prêt pour la génération du storyboard.'
+                        : 'Prompt prêt ! Kombo va préparer le storyboard et les ressources nécessaires.';
                     hint.style.color = '#ffffff';
                 }
                 if (dot) dot.style.background = '#10b981';
@@ -675,6 +675,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         let currentAudioOption = 'full_mix';
         let currentSubtitlesOption = true;
         const currentChannelId = new URLSearchParams(window.location.search).get('channel') || '';
+        let currentChannelBrandKit = null;
         // Suffixe aléatoire à 4 chiffres unique pour identifier et lier tous les assets d'une même vidéo autonome
         const sessionAssetSuffix = Math.floor(1000 + Math.random() * 9000).toString();
 
@@ -1891,12 +1892,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             }
         }
 
-        function onAiEngineChanged(val) {
-            try {
-                localStorage.setItem('vibeeditor_preferred_ai', val);
-            } catch(e) {}
-        }
-
         function onMontageStyleChange(styleId) {
             selectMontageStyle(styleId);
         }
@@ -1906,13 +1901,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             initHeaderProfile();
             applyAppInitialDefaults();
 
-            // Restauration du moteur IA préféré
-            const savedAi = localStorage.getItem('vibeeditor_preferred_ai');
-            if (savedAi && document.getElementById('selectAiEngine')) {
-                const selEngine = document.getElementById('selectAiEngine');
-                const isValidAi = Array.from(selEngine.options).some(o => o.value === savedAi);
-                selEngine.value = isValidAi ? savedAi : 'kombo';
-            }
             // Affichage des cartes de style avec Sans Template ("Libre") sélectionné par défaut
             renderStyleCards(DEFAULT_STYLES);
             renderGradientStopsUI();
@@ -1942,6 +1930,17 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                         const chans = await chanRes.json();
                         const found = chans.find(c => c.id === currentChannelId);
                         if (found) {
+                            currentChannelBrandKit = {
+                                id: found.id,
+                                name: found.name,
+                                platform: found.platform,
+                                format: found.format,
+                                colorPrimary: found.colorPrimary,
+                                colorSecondary: found.colorSecondary,
+                                fontPrimary: found.fontPrimary,
+                                fontSecondary: found.fontSecondary,
+                                fontAccent: found.fontAccent
+                            };
                             const badge = document.getElementById('storageTargetBadge');
                             if (badge) {
                                 badge.textContent = `Chaîne : ${found.name || currentChannelId} (01_Assets/.../${currentChannelId}/)`;
@@ -2085,7 +2084,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 return;
             }
 
-            // Fallbacks par défaut automatiques et transparents (jamais de blocage)
+            // Appliquer les choix par défaut du formulaire si une valeur manque.
             if (!currentSelectedFormat) currentSelectedFormat = '16:9';
             if (!currentSelectedStyle) currentSelectedStyle = 'none';
             if (!currentAudioOption) currentAudioOption = 'full_mix';
@@ -2099,7 +2098,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
             // Mise à jour des boutons : Réflexion active de l'IA sur le scénario et la DA
             btn.disabled = true;
-            btn.innerHTML = `<span>🧠 Analyse du sujet et conception de la DA...</span>`;
+            btn.setAttribute('aria-busy', 'true');
+            btn.setAttribute('aria-label', 'Préparation du storyboard en cours');
+            btn.innerHTML = `<svg class="btn-generate-spinner" viewBox="0 0 24 24" role="img" aria-label="Chargement"><circle cx="12" cy="12" r="9" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-dasharray="42 16"></circle></svg>`;
 
             const btnRoadmap = document.getElementById('btnRoadmapTrigger');
             const btnRoadmapText = document.getElementById('btnRoadmapText');
@@ -2108,22 +2109,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             if (btnRoadmap) {
                 btnRoadmap.disabled = true;
                 btnRoadmap.style.cursor = 'wait';
-                if (btnRoadmapText) btnRoadmapText.textContent = "Réflexion IA en cours... Conception du scénario et découpage...";
+                if (btnRoadmapText) btnRoadmapText.textContent = 'Lecture du brief, du catalogue de scripts et génération du storyboard…';
                 if (btnRoadmapBadge) btnRoadmapBadge.style.display = 'none';
             }
-
-            let thinkStep = 0;
-            const thinkStages = [
-                '🧠 Gemini analyse le prompt et calibre la tonalité...',
-                '🎨 Choix des contrastes, polices et arrière-plan...',
-                '📐 Découpage séquentiel plan par plan et prompts d’assets...',
-                '📋 Rédaction de la feuille de route sur-mesure...'
-            ];
-            const thinkingInterval = setInterval(() => {
-                thinkStep = (thinkStep + 1) % thinkStages.length;
-                btn.innerHTML = `<span>${thinkStages[thinkStep]}</span>`;
-                if (btnRoadmapText) btnRoadmapText.textContent = thinkStages[thinkStep];
-            }, 1200);
 
             const useTemplate = (currentSelectedStyle !== 'none');
             const channelId = currentChannelId;
@@ -2167,7 +2155,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const voiceFile = assetsState.Voix_Off.length > 0 ? assetsState.Voix_Off[0].name : '';
             const musicFile = assetsState.Musiques.length > 0 ? assetsState.Musiques[0].name : '';
 
-            const preferredAi = document.getElementById('selectAiEngine')?.value || 'kombo';
+            const preferredAi = 'kombo';
 
             let voiceEngine = 'edge';
             let voiceId = 'fr-FR-HenriNeural';
@@ -2207,6 +2195,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 subtitlePosition: currentSubtitlePos,
                 subfolder,
                 channelId: channelId,
+                channelBrandKit: currentChannelBrandKit,
                 userUploadedAssets: userUploadedAssets,
                 hasUserAssets: userUploadedAssets.length > 0,
                 images: imageFiles,
@@ -2240,11 +2229,13 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     throw new Error(`Le serveur n'a pas renvoyé de JSON valide (${response.status}) : ${respText.slice(0, 100)}`);
                 }
 
-                clearInterval(thinkingInterval);
-
                 if (!result.success) {
                     throw new Error(result.error || 'Erreur lors de la génération de la feuille de route.');
                 }
+
+                payload.researchBrief = result.researchBrief || null;
+                payload.loadedSkills = result.skillsLoaded || [];
+                payload.storyboardEngine = result.engineUsed || '';
 
                 // Activer le bouton large « Valider le storyboard » (aurora animée via CSS)
                 if (btnRoadmap) {
@@ -2259,16 +2250,18 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
                 // Réinitialiser le bouton Créer
                 btn.disabled = false;
+                btn.removeAttribute('aria-busy');
+                btn.removeAttribute('aria-label');
                 btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Créer la vidéo</span>`;
 
-                // Ouvrir automatiquement le Grand Modal pour validation/édition
-                openRoadmapModal(result.content);
+                // Le storyboard reste fermé jusqu'au clic explicite sur le bouton dédié.
 
             } catch (err) {
-                clearInterval(thinkingInterval);
                 console.error('[Roadmap Error]:', err);
                 showAppNotice(`Impossible de générer la feuille de route :\n${err.message}`, 'Génération Interrompue', 'error');
                 btn.disabled = false;
+                btn.removeAttribute('aria-busy');
+                btn.removeAttribute('aria-label');
                 btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Créer la vidéo</span>`;
                 if (btnRoadmap) {
                     btnRoadmap.disabled = true;

@@ -6753,12 +6753,13 @@
         .action-bar {
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: center;
             padding-top: 12px;
             gap: 16px;
         }
 
         .btn-generate {
+            width: 100%;
             background: #ffffff;
             color: #000000;
             border: 1px solid #ffffff;
@@ -6769,6 +6770,7 @@
             cursor: pointer;
             display: inline-flex;
             align-items: center;
+            justify-content: center;
             gap: 10px;
             transition: var(--transition-smooth);
             box-shadow: 0 4px 22px rgba(255, 255, 255, 0.25);
@@ -6802,30 +6804,14 @@
             isolation: isolate;
         }
 
-        /* AURORA ROUGE & NOIR : halo animé visible uniquement quand le bouton est actif */
         .btn-roadmap-wide::before {
-            content: '';
-            position: absolute;
-            inset: -60%;
-            z-index: -1;
-            opacity: 0;
-            background:
-                radial-gradient(ellipse 55% 45% at 25% 30%, rgba(220, 38, 38, 0.75), transparent 60%),
-                radial-gradient(ellipse 50% 40% at 75% 65%, rgba(127, 29, 29, 0.8), transparent 60%),
-                radial-gradient(ellipse 45% 55% at 55% 20%, rgba(153, 27, 27, 0.6), transparent 65%),
-                #050506;
-            filter: blur(28px);
-            transition: opacity 0.6s ease;
-        }
-
-        .btn-roadmap-wide:not(:disabled)::before {
-            opacity: 1;
-            animation: roadmapAurora 9s ease-in-out infinite alternate;
+            content: none;
         }
 
         .btn-roadmap-wide:not(:disabled) {
-            border-color: rgba(239, 68, 68, 0.45);
-            color: #ffffff;
+            border-color: #ffffff;
+            background: #ffffff;
+            color: #111111;
         }
 
         .btn-roadmap-wide:disabled {
@@ -6836,25 +6822,14 @@
 
         .btn-roadmap-wide:not(:disabled):hover {
             transform: translateY(-2px);
-            border-color: rgba(248, 113, 113, 0.75);
-            box-shadow: 0 8px 30px rgba(220, 38, 38, 0.3);
-        }
-
-        @keyframes roadmapAurora {
-            0% {
-                transform: translate(-8%, -6%) rotate(0deg) scale(1);
-            }
-            50% {
-                transform: translate(6%, 8%) rotate(8deg) scale(1.15);
-            }
-            100% {
-                transform: translate(-4%, 4%) rotate(-6deg) scale(1.05);
-            }
+            border-color: #e5e5e5;
+            background: #e5e5e5;
+            box-shadow: 0 6px 20px rgba(255, 255, 255, 0.12);
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .btn-roadmap-wide:not(:disabled)::before {
-                animation: none;
+            .btn-roadmap-wide {
+                transition: none;
             }
         }
 
@@ -6866,6 +6841,18 @@
             box-shadow: none !important;
             transform: none !important;
             pointer-events: none;
+        }
+
+        .btn-generate-spinner {
+            width: 20px;
+            height: 20px;
+            display: inline-block;
+            flex: 0 0 auto;
+            animation: btnGenerateSpin 0.8s linear infinite;
+        }
+
+        @keyframes btnGenerateSpin {
+            to { transform: rotate(360deg); }
         }
 
         .btn-cancel {

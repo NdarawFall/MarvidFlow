@@ -18,7 +18,8 @@ const http = require('http');
 const { spawnSync } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const SFX_DIR = path.resolve(ROOT_DIR, '01_Assets', 'SFX');
+const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
+const SFX_DIR = path.resolve(USER_DATA_DIR, '01_Assets', 'SFX');
 const CUSTOM_SFX_DIR = path.resolve(SFX_DIR, 'Custom');
 const BUNDLED_SFX_DIR = path.resolve(ROOT_DIR, '.agents', 'skills', 'media-use', 'audio', 'assets', 'sfx');
 const SFX_PY = path.resolve(__dirname, 'sfx.py');
@@ -424,16 +425,12 @@ async function getOrFetchSfx(query, customOutPath = null, options = {}) {
  * @param {string[]} names - Liste de noms (ex: ['whoosh', 'pop', 'click', 'ding'])
  * @returns {Promise<Record<string, string>>} Dictionnaire clé -> chemin relatif utilisable en HTML
  */
-async function ensureSfxCollection(names = ['whoosh', 'pop', 'click', 'ding']) {
+async function ensureSfxCollection(names = ['whoosh', 'pop', 'click', 'ding'], videoDirectory = path.join(USER_DATA_DIR, '04_Videos')) {
     const result = {};
     for (const name of names) {
-        try {
-            const res = await getOrFetchSfx(name);
-            const relPath = path.relative(path.resolve(ROOT_DIR, '04_Videos'), res.path).replace(/\\/g, '/');
-            result[name] = relPath.startsWith('.') ? relPath : `../${relPath}`;
-        } catch (e) {
-            console.warn(`[SFX Collection] Avertissement pour ${name}:`, e.message);
-        }
+        const res = await getOrFetchSfx(name);
+        const relPath = path.relative(videoDirectory, res.path).replace(/\\/g, '/');
+        result[name] = relPath.startsWith('.') ? relPath : `../${relPath}`;
     }
     return result;
 }
