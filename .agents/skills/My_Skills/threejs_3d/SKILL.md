@@ -12,17 +12,22 @@ Il garantit un rendu 3D haute fidélité compatible avec le Studio, le scrubbing
 
 ## 📐 1. Contrat Technique & Rendu Déterministe
 
-> 🚫 **RÈGLE CRITIQUE UTILISATEUR — INTERDICTION DU FOND "ESPACE" & 4 FONDS AUTORISÉS UNIQUEMENT :**
-> L'IA a **l'interdiction formelle et absolue** de créer des arrière-plans de type « espace », « cosmos », « galaxie », nébuleuses ou particules cosmiques flottantes sur les scènes 3D.
-> 
-> **Les 4 seuls types d'arrière-plans 3D autorisés sont :**
-> 1. **Fond Blanc Pur Studio** (`#ffffff` ou `#f8fafc`) avec ombre de contact douce au sol (`contact shadow`) — Style Apple Keynote / Design épuré.
-> 2. **Fond Noir Pur Minimaliste** (`#000000` ou `#050505` net sans étoiles ni halos) — Style cinéma OLED contrasté.
-> 3. **Fond Couleur Unie** (ex: vert menthe `#2a9d8f`, terracotta `#e07a5f`, bleu nuit `#0f172a`, crème chaud) — Style isométrique épuré.
-> 4. **Fond Dégradé Lumineux** (ex: dégradé vertical doux studio blanc vers gris clair `#ffffff` -> `#e2e8f0`, ou dégradé clair pastel) — Ambiance studio daylight lumineuse.
+> **Priorité au brief :** construis le décor et le sujet réellement demandés (rue, foule, stade, pièce, véhicule, objet ou autre). Les exemples de ce skill sont des techniques, pas des modèles à recopier.
+> N'utilise pas un fond spatial générique, un objet décoratif ou un modèle local sans rapport. Un fond studio neutre ne convient que si aucun lieu n'est demandé.
 
 
-Toute composition Three.js doit respecter scrupuleusement ces 4 impératifs :
+Toute composition Three.js doit respecter ces impératifs :
+
+### Invariant prioritaire : ne jamais casser le Studio
+
+Une vidéo est un contenu isolé ; elle ne doit pas redéfinir le lecteur qui l'héberge.
+
+- **Ne modifie pas le Studio pour contourner un défaut propre à une composition.** Une génération vidéo ne doit pas éditer `09_Pages/studio.js`, `studio.html`, les contrôles de lecture, les pistes, le moteur de rendu partagé ni les dépendances du projet. Corrige d'abord la composition. Une correction du Studio n'est justifiée que si le diagnostic démontre un défaut commun du lecteur ; dans ce cas, conserve la compatibilité des compositions existantes et vérifie la lecture, la pause et le scrubbing avant/après.
+- **Le Studio reste l'unique horloge de lecture.** La composition expose une timeline déterministe et rend l'état correspondant au temps demandé. Ne lance pas en parallèle une boucle `requestAnimationFrame`, un timer, une timeline GSAP autonome ou une seconde horloge qui concurrence celle du Studio.
+- **Un seul chemin de rendu par image.** Ne combine pas `renderAt(t)`, `tl.seek(t)` et une lecture GSAP indépendante pour le même frame. Le callback de rendu (par exemple `onUpdate`) doit dessiner une seule fois lorsque la timeline avance ou est seekée.
+- **Ne change jamais le contrat existant** : identifiants DOM, routes, noms de fonctions, format des métadonnées et interface `window.__timeline`. N'introduis pas de commandes de lecture concurrentes dans la composition.
+- **Garde le coût par frame borné** : ne reconstruis pas les géométries, matériaux, canvases ou textures à chaque image ; ne retransfère une texture que si son contenu a changé ; ajuste le pixel ratio à la taille effective de l'aperçu ; réserve les ombres détaillées aux objets utiles.
+- Avant livraison, vérifie dans le Studio la lecture continue, la pause, le scrubbing avant et arrière, la reprise et la synchronisation audio. Une vérification de syntaxe seule ne prouve pas que la timeline fonctionne.
 
 1. **Rendu asservi à la timeline maîtresse GSAP** :
    - Ne **JAMAIS** faire dépendre les animations d'un `requestAnimationFrame` autonome en boucle libre.

@@ -294,9 +294,11 @@ function renderMarkdownDocument(params) {
         ? `${payload.channelBrandKit.name} (${payload.channelBrandKit.platform || 'Chaîne'}, accent ${payload.channelBrandKit.colorPrimary || '#ffffff'})`
         : (payload.channelId || 'Aucune (Vidéo autonome)');
 
+    const providerReport = researchBrief?.providerStatus?.length
+        ? `\n\n**État des fournisseurs** :\n${researchBrief.providerStatus.map(p => `- ${p.provider} — ${p.status}: ${p.message}`).join('\n')}` : '';
     const researchBlock = (researchBrief && researchBrief.hasResults)
-        ? `\n---\n\n## 🔍 Données & Recherches Web Vérifiées\n${researchBrief.summary}\n${researchBrief.sources?.length ? `\n* **Sources** : ${researchBrief.sources.join(' • ')}` : ''}\n`
-        : '\n---\n\n## 🔍 Recherche Web\nAucun résultat vérifiable n’a été obtenu pour ce sujet. Le storyboard ne doit donc pas avancer de dates, chiffres ou faits précis non sourcés.\n';
+        ? `\n---\n\n## 🔍 Recherche web vérifiée\n${researchBrief.summary}\n${researchBrief.sources?.length ? `\n* **Sources** : ${researchBrief.sources.join(' • ')}` : ''}${providerReport}\n`
+        : `\n---\n\n## 🔍 Recherche web\nAucun résultat vérifiable n’a été obtenu. Le storyboard ne doit donc pas avancer de dates, chiffres ou faits précis non sourcés.${providerReport}\n`;
 
     return `# 📋 FEUILLE DE ROUTE DE PRODUCTION IA — MARVIDFLOW
 > **Document de cadrage unique généré par l'IA avant toute mise en production.**
@@ -527,9 +529,9 @@ function parseRoadmapMarkdown(md) {
                     concept: `${visualFormat} — ${visualDesc} (Animation: ${animation})`,
                     animationActive: animation,
                     transitionOut: {
-                        type: id === 1 ? 'object_zoom_portal' : 'whip_slide',
-                        triggerElement: 'element_cle',
-                        description: 'Transition cinématique'
+                        type: 'cut',
+                        triggerElement: '',
+                        description: 'Aucune transition décorative imposée ; privilégier une coupe franche si le récit ne justifie pas autre chose.'
                     }
                 });
             }
@@ -572,6 +574,7 @@ function parseRoadmapMarkdown(md) {
  */
 async function generateRoadmap(payload) {
     const promptText = (payload.prompt || 'Vidéo de présentation').trim();
+    const explicitThreeD = /\b3d\b|three\s*\.?js|modelisation\s*3d/i.test(promptText);
     const styleText = payload.style || payload.template || 'none';
     const formatText = payload.format || '16:9';
     const scriptText = (payload.customScript || payload.script || '').trim();
@@ -647,10 +650,12 @@ Conçois une FEUILLE DE ROUTE DE PRODUCTION VIDÉO (Storyboard détaillé) profe
 ${skillsCtx.text}
 
 RÈGLES DE SCÉNARISATION :
-1. DÉCOUPAGE ORGANIQUE ASYMÉTRIQUE : Jamais de tranches uniformes monotones. Adapte le nombre et la durée des scènes pour totaliser exactement ${requestedDurationSec}s.
-2. VARIÉTÉ VISUELLE (Règle 36) : Chaque scène doit avoir une structure différente (Hero reveal, Duel split-screen, Stats/compteur, Carte/3D/B-Roll, Climax).
-3. DONNÉES FACTUELLES : N'invente jamais une date, un chiffre, une citation ou un événement. Toute affirmation factuelle récente ou précise doit être appuyée par les résultats Web fournis. Si les résultats ne suffisent pas, reste général et signale l'information manquante au lieu de la deviner.
-4. AUDIO & SOUS-TITRES : Respecte strictement audioSetup="${audioSetup}" (hasVoice=${hasVoice}, hasMusic=${hasMusic}, hasSfx=${hasSfx}, subtitles=${showSubtitles}).
+1. FIDÉLITÉ AU BRIEF : le sujet, les actions, le décor et le style explicitement demandés restent le contenu principal de chaque scène. Ne transforme pas un simple plan d'action en histoire psychologique, duel, slogan ou promesse inventés. N'ajoute aucun texte à l'écran si le brief ne le demande pas.
+2. CONTINUITÉ : découpe le sujet demandé en plans complémentaires et cohérents. Ne force pas une structure différente, un climax artificiel, des cartes, des statistiques, une carte géographique ou une transition spectaculaire quand ils n'ont pas de rôle dans le brief. Adapte le nombre et la durée des scènes pour totaliser exactement ${requestedDurationSec}s.
+3. VRAIE 3D : ${explicitThreeD ? 'Le brief demande explicitement de la 3D. Chaque scène doit décrire un sujet et un décor réellement modélisés/rendus dans Three.js (géométrie ou GLB pertinent), une action visible et un cadrage. Le texte seul, une carte HTML, une image de fond ou un canvas vide ne satisfont pas le brief. Décris le modèle et les mouvements concrets, pas seulement le mot « 3D ».' : 'N’annonce jamais de rendu 3D si le brief ne le demande pas.'}
+4. ASSETS : le catalogue local ci-dessous est une liste de candidats, jamais une liste d'assets à utiliser. N'en retiens un que si son sujet réel correspond exactement au brief. N'invente aucun chemin, asset téléchargé, logo, modèle 3D ou provenance. Si aucun candidat ne convient, précise une création originale ou une recherche externe pertinente.
+5. DONNÉES FACTUELLES : N'invente jamais une date, un chiffre, une citation ou un événement. Toute affirmation factuelle récente ou précise doit être appuyée par les résultats Web fournis.
+6. AUDIO & SOUS-TITRES : Respecte strictement audioSetup="${audioSetup}" (hasVoice=${hasVoice}, hasMusic=${hasMusic}, hasSfx=${hasSfx}, subtitles=${showSubtitles}).
 ${bgRule}
 
 CATALOGUE AUTORISÉ DES SCRIPTS DU PROJET (nom et description seulement) :
@@ -720,13 +725,13 @@ Réponds UNIQUEMENT par un objet JSON valide avec ce schéma exact :
 
 ${scriptInstruction}
 
-ASSETS LOCAUX DÉJÀ DISPONIBLES (01_Assets/ & Uploads utilisateur) :
+ASSETS LOCAUX CANDIDATS (01_Assets/ & Uploads utilisateur — ne pas utiliser sans pertinence exacte) :
 ${localAssets.formattedLines.length > 0 ? localAssets.formattedLines.join('\n') : '- Aucun asset spécifique pré-uploadé (utiliser recherche logos/icônes/SVG/3D selon besoin).'}
 
 CATALOGUE DES SCRIPTS (choisir par description, sans ouvrir leur code) :
 ${scriptCatalog.map(script => `- ${script.file} : ${script.description}`).join('\n')}
 
-${researchBrief.hasResults ? `RÉSULTATS DE RECHERCHE WEB EN DIRECT (FAITS VÉRIFIÉS) :\n${researchBrief.summary}` : ''}
+${researchBrief.hasResults ? `RÉSULTATS DE RECHERCHE WEB EN DIRECT (FAITS VÉRIFIÉS) :\n${researchBrief.summary}\nSOURCES À CONSULTER/CITER : ${researchBrief.sources.join(' | ')}` : ''}
 
 Génère l'objet JSON du storyboard complet :`;
 
@@ -788,9 +793,15 @@ function saveRoadmap(content) {
  * Valide et vide le fichier unique feuille_de_route.md pour la session suivante
  */
 function validateAndClearRoadmap(content) {
-    if (content && content.trim().length > 0) {
-        fs.writeFileSync(ROADMAP_PATH, content, 'utf8');
+    if (!content || typeof content !== 'string' || content.trim().length < 50) {
+        throw new Error('La feuille de route est vide ou trop courte pour être validée.');
     }
+    const parsed = parseRoadmapMarkdown(content);
+    if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
+        throw new Error('La feuille de route ne contient aucune scène lisible. Elle n’a pas été vidée.');
+    }
+
+    fs.writeFileSync(ROADMAP_PATH, content, 'utf8');
 
     const emptyPlaceholder = `<!-- FEUILLE DE ROUTE RÉINITIALISÉE LE ${new Date().toISOString()} — EN ATTENTE DE LA PROCHAINE CRÉATION -->\n`;
     fs.writeFileSync(ROADMAP_PATH, emptyPlaceholder, 'utf8');
@@ -798,6 +809,7 @@ function validateAndClearRoadmap(content) {
     return {
         success: true,
         cleared: true,
+        sceneCount: parsed.scenes.length,
         filePath: '09_Pages/feuille_de_route.md'
     };
 }

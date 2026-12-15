@@ -38,6 +38,17 @@ const PRESETS = {
             shoes: '#ffffff'
         }
     },
+    roblox: {
+        name: 'Personnage blocky de jeu sandbox',
+        category: 'character',
+        defaultColors: {
+            skin: '#f2c9a5',
+            hair: '#3b2418',
+            top: '#2563eb',
+            pants: '#1e293b',
+            shoes: '#f8fafc'
+        }
+    },
     sofa: {
         name: 'Canapé Contemporain d\'Angle en L',
         category: 'furniture',
@@ -152,6 +163,44 @@ async function extractPaletteFromImage(imagePath) {
 function generateComponentSource(presetKey, customColors = {}) {
     const preset = PRESETS[presetKey] || PRESETS.character;
     const colors = { ...preset.defaultColors, ...customColors };
+
+    if (presetKey === 'roblox') {
+        return `// Personnage blocky procédural, sans asset externe.
+function createRobloxCharacter(options = {}) {
+    const c = { skin: options.skin || '${colors.skin}', hair: options.hair || '${colors.hair}', top: options.top || '${colors.top}', pants: options.pants || '${colors.pants}', shoes: options.shoes || '${colors.shoes}' };
+    const root = new THREE.Group();
+    const rig = new THREE.Group();
+    root.add(rig);
+    const mat = Object.fromEntries(Object.entries(c).map(([k, color]) => [k, new THREE.MeshStandardMaterial({ color, roughness: 0.72 })]));
+    const box = (parent, size, color, position) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat[color]);
+        mesh.position.set(...position); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
+    };
+    box(rig, [0.86, 0.92, 0.46], 'top', [0, 1.22, 0]);
+    box(rig, [0.76, 0.76, 0.72], 'skin', [0, 2.12, 0]);
+    box(rig, [0.78, 0.18, 0.76], 'hair', [0, 2.53, -0.015]);
+    box(rig, [0.14, 0.12, 0.04], 'hair', [-0.18, 2.15, 0.38]);
+    box(rig, [0.14, 0.12, 0.04], 'hair', [0.18, 2.15, 0.38]);
+    const limbs = {};
+    for (const side of [-1, 1]) {
+        const arm = new THREE.Group(); arm.position.set(side * 0.55, 1.58, 0); rig.add(arm);
+        box(arm, [0.32, 0.78, 0.38], 'top', [0, -0.39, 0]);
+        box(arm, [0.32, 0.2, 0.36], 'skin', [0, -0.86, 0]);
+        const leg = new THREE.Group(); leg.position.set(side * 0.23, 0.76, 0); rig.add(leg);
+        box(leg, [0.36, 0.76, 0.4], 'pants', [0, -0.38, 0]);
+        box(leg, [0.38, 0.2, 0.52], 'shoes', [0, -0.82, 0.07]);
+        limbs[side] = { arm, leg };
+    }
+    root.userData.setWalkCycle = cycle => {
+        const swing = Math.sin(cycle * Math.PI * 2) * 0.52;
+        limbs[-1].leg.rotation.x = swing; limbs[1].leg.rotation.x = -swing;
+        limbs[-1].arm.rotation.x = -swing * 0.8; limbs[1].arm.rotation.x = swing * 0.8;
+        rig.position.y = Math.abs(Math.sin(cycle * Math.PI * 2)) * 0.045;
+    };
+    root.userData.resetPose = () => { for (const limb of Object.values(limbs)) { limb.arm.rotation.x = 0; limb.leg.rotation.x = 0; } rig.position.y = 0; };
+    return root;
+}`;
+    }
 
     if (presetKey === 'character') {
         return `// =========================================================================
@@ -590,7 +639,11 @@ Options :
     console.log('✅ [img2threejs] Opération terminée avec succès.\n');
 }
 
-main().catch(err => {
-    console.error(`❌ Erreur [img2threejs]:`, err);
-    process.exit(1);
-});
+if (require.main === module) {
+    main().catch(err => {
+        console.error(`❌ Erreur [img2threejs]:`, err);
+        process.exit(1);
+    });
+}
+
+module.exports = { PRESETS, generateComponentSource };

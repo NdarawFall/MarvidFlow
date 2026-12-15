@@ -3,7 +3,7 @@
  * Contexte unifié de création vidéo MarvidFlow :
  *  1. Chargement condensé et fidèle des Règles (.agents/rules/) & Skills (.agents/skills/, 00_Skills/)
  *  2. Scan intelligent des Assets locaux réels (01_Assets/, 02_Composants/, 06_Templates/)
- *  3. Recherche Web réelle (Gemini Google Search Grounding + Wikipedia + TheSportsDB + DuckDuckGo)
+ *  3. Recherche Web réelle (Tavily + Gemini Google Search Grounding + TheSportsDB pour le football)
  */
 
 const fs = require('fs');
@@ -55,7 +55,7 @@ function loadApiConfigSafe() {
         if (fs.existsSync(p)) {
             return JSON.parse(fs.readFileSync(p, 'utf8'));
         }
-    } catch (_) {}
+    } catch (err) { return { __configLoadError: `Impossible de lire la configuration API : ${err.message}` }; }
     return {};
 }
 
@@ -104,11 +104,12 @@ function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {
 
     sections.push(`=== RÈGLES MAÎTRESSES DU PROJET (.agents/rules/02 & 04) ===
 - INTERDICTION ABSOLUE des étiquettes PowerPoint / scolaires ([ Étape 01 ], [ Scène 1 ], .tag-pill, .hud-telemetry, .pill-badge) et des faux boutons cliquables web (<button>Commencer</button>, "Ajouter à l'agenda") ou footers légaux ("Tous droits réservés"). Une vidéo est un film cinématique, JAMAIS un site web ou un slide.
-- ZÉRO MUR DE TEXTE : 3 à 7 mots d'impact max à l'écran par bloc visuel, ou un chiffre clé / comparaison visuelle. Jamais plus de 2 couleurs dans un même titre/bloc texte (Règle 23).
-- CHARTE 60-30-10 & CONTRASTE : 60% fond dominant, 30% surfaces/cartes, 10% accent unique. Fond clair -> texte foncé (#09090b), fond sombre -> texte blanc (#ffffff).
-- PURETÉ DES LOGOS & PORTRAITS : Jamais dessiner de logo en SVG maison — utiliser les fichiers officiels de 01_Assets/Logos/ ou Iconify en GRAND format net, SANS halo flou géant ni anneau orbital pointillé (Règle 34). Tout portrait détouré dans une card overflow:hidden avec object-fit:cover + scale>=1.05.
-- VARIÉTÉ SCÉNARISTIQUE (Règle 36) : Zéro scènes jumelles. Alterner cadrages (hero reveal, split-screen duel, data/stats animées, UI/carte/3D, climax).
-- ANIMATIONS & CAMÉRA : Entrées séquencées (stagger 0.08s, courbes S power3.out / back.out), dérive continue caméra, zéro scène morte. Utiliser le #cameraRig et #cameraBlurFilter EXISTANTS du conteneur parent (NE JAMAIS recréer id="cameraRig" ou id="cameraBlurFilter" dans une scène).
+- TEXTE : n'ajoute pas de slogan, de titre ou d'étiquette sans demande ou rôle narratif clair. Tout texte demandé doit rester lisible et contrasté.
+- COULEURS : choisis une palette adaptée au sujet et au fond. La répartition 60/30/10 et les surfaces/cartes sont des options, pas une structure obligatoire.
+- LOGOS & ASSETS : n'utilise un logo, portrait, image ou modèle que si le sujet du fichier correspond à la scène. Le fait qu'un fichier soit présent ne constitue pas une raison de l'utiliser ; un logo ne doit jamais apparaître comme décoration ou signature par défaut.
+- VARIÉTÉ : varie cadrages et animations seulement au service du brief. N'impose ni duel, statistiques, interface, carte, climax, zoom ou mouvement caméra à une scène qui ne les demande pas.
+- ANIMATIONS & CAMÉRA : chaque mouvement doit servir l'action et être piloté par la timeline maîtresse. Utiliser le #cameraRig et #cameraBlurFilter EXISTANTS du conteneur parent (NE JAMAIS recréer id="cameraRig" ou id="cameraBlurFilter" dans une scène).
+- BRIEF 3D : toute demande 3D exige de vrais objets Three.js visibles, un WebGLRenderer et une mise à jour liée à la timeline. Un titre, une carte HTML ou un canvas vide ne sont jamais une scène 3D.
 - ISOLATION DES SCÈNES & TIMELINE : #scene_1 visible à t=0s (JAMAIS !important sur #scene_1). Masquer les scènes terminées via tl.set('#scene_X', { visibility: 'hidden', opacity: 0, pointerEvents: 'none' }, tEnd). Ne JAMAIS redéclarer "const tl = ..." (tl est global).
 - CONTRAT STUDIO (<video> & audio) : Toute balise <video> doit avoir data-start, data-end, data-duration, muted, loop, playsinline, preload="auto" et ne pas utiliser display:none (préférer visibility:hidden). Ne pas appeler video.play() en mode iframe.`);
 
@@ -166,13 +167,18 @@ function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {
  * 2. Scanne 01_Assets/ pour retrouver les vrais assets locaux pertinents (logos, clubs, joueurs, icônes, vidéos, 3D, images)
  */
 function scanRelevantLocalAssets(prompt = '', customScript = '', payload = {}, assetPrefix = '../01_Assets') {
-    const rawQuery = `${prompt} ${customScript} ${payload.channelId || ''} ${payload.style || ''}`;
+    // Le nom de chaîne et le template ne décrivent pas le sujet de la vidéo.
+    const rawQuery = `${prompt} ${customScript}`;
     const normQuery = normalizeText(rawQuery);
     const stopWords = new Set([
         'creer', 'cree', 'faire', 'fais', 'video', 'animation', 'motion', 'design', 'pour', 'avec',
         'dans', 'sur', 'une', 'des', 'les', 'par', 'fait', 'montre', 'annoncer', 'venir', 'environs',
         'environ', 'secondes', 'seconde', 'utilise', 'vrai', 'vraie', 'vrais', 'recherches', 'recherche',
         'assets', 'images', 'logos', 'logo', 'voix', 'musique', 'effets', 'sonores', 'juste', 'besoin',
+        // Descripteurs de style ou de format : ils ne prouvent jamais qu'un
+        // fichier générique est lié au sujet (ex. "3D" -> tout fichier .glb).
+        '3d', 'style', 'motion', 'design', 'template', 'visuel', 'image', 'video',
+        'route', 'marche', 'marcher', 'personnage', 'personage', 'foule', 'scene',
         'expliquer', 'presentation', 'nouvelle', 'nouveau', 'tout', 'tous', 'plus', 'sans', 'entre'
     ]);
 
@@ -188,7 +194,7 @@ function scanRelevantLocalAssets(prompt = '', customScript = '', payload = {}, a
     if (/\bbarca\b|\bbarcelona\b|\bfc barcelone\b|\bbarcelone\b|\bclasico\b|\bclassico\b/.test(normQuery)) {
         extraMatchers.push('barcelona');
     }
-    if (/\breal\b|\breal madrid\b|\bmadrid\b|\bclasico\b|\bclassico\b/.test(normQuery)) {
+    if (/\breal madrid\b|\bmadrid\b|\bclasico\b|\bclassico\b/.test(normQuery)) {
         extraMatchers.push('real-madrid');
     }
     if (/\bpsg\b|\bparis saint germain\b/.test(normQuery)) extraMatchers.push('paris-saint-germain');
@@ -233,26 +239,16 @@ function scanRelevantLocalAssets(prompt = '', customScript = '', payload = {}, a
                 const normName = normalizeText(ent.name.replace(/\.[^.]+$/, ''));
                 const normRel = normalizeText(rel);
 
-                let score = 0;
-                // Bonus direct si asset appartient à la chaîne
-                if (payload.channelId && normRel.includes(normalizeText(payload.channelId))) {
-                    score += 3;
-                }
-                for (const term of allTerms) {
-                    if (normName === term) score += 10;
-                    else if (normName.includes(term) || term.includes(normName)) score += 5;
-                    else if (normRel.includes(term)) score += 2;
-                }
+                const nameTokens = new Set(normName.split(/[^a-z0-9]+/).filter(Boolean));
+                // Seul le nom du fichier sert au rapprochement. Un mot vague
+                // du brief ou le type 3D d'un fichier ne prouvent pas son sujet.
+                const exactNameTerms = allTerms.filter(term => nameTokens.has(term));
+                let score = exactNameTerms.length >= 2 ? 12 : exactNameTerms.length === 1 && exactNameTerms[0].length >= 6 ? 10 : 0;
                 // Toujours proposer les curseurs main si interaction UI / SaaS / app
                 if (/Icones\/(openhand|closedhand|pointinghand)/i.test(rel) && /curseur|clic|ui|saas|app|dashboard|site|web/i.test(normQuery)) {
                     score += 4;
                 }
-                // Toujours proposer les modèles 3D si 3D détecté
-                if (rel.startsWith('3D/') && (ext === '.glb' || ext === '.gltf') && /3d|objet|camera|chaise|studio/i.test(normQuery)) {
-                    score += 4;
-                }
-
-                if (score > 0 && !seenRel.has(rel)) {
+                if (score >= 10 && !seenRel.has(rel)) {
                     seenRel.add(rel);
                     matched.push({
                         rel,
@@ -278,6 +274,11 @@ function scanRelevantLocalAssets(prompt = '', customScript = '', payload = {}, a
     const formattedLines = [];
 
     userAssets.forEach(u => {
+        const assetName = normalizeText(path.basename(u.name || u.relativePath || ''));
+        const nameMatchesTopic = allTerms.some(term => term.length >= 4 && assetName.includes(term));
+        // Un upload reste disponible pour le montage seulement si son nom
+        // identifie le sujet. Le fournir à l'IA ne signifie pas l'imposer.
+        if (!nameMatchesTopic) return;
         const cleanUrl = u.relativePath ? `${assetPrefix}/${u.relativePath.replace(/^01_Assets[\\/]/i, '')}` : (u.url || '');
         if (cleanUrl) {
             formattedLines.push(`- [UPLOAD UTILISATEUR - PRIORITÉ 1] (${u.category || 'Media'}) "${u.name || path.basename(cleanUrl)}" : "${cleanUrl}"`);
@@ -321,43 +322,17 @@ function loadProjectScriptCatalog() {
     return scripts;
 }
 
-function httpGetJson(url, timeoutMs = 5500) {
-    return new Promise((resolve) => {
-        try {
-            const req = https.get(url, {
-                headers: {
-                    'User-Agent': 'MarvidFlowStudio/1.0 (+http://localhost:3000)',
-                    'Accept': 'application/json'
-                },
-                timeout: timeoutMs
-            }, (res) => {
-                if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-                    return httpGetJson(res.headers.location, timeoutMs).then(resolve);
-                }
-                if (res.statusCode < 200 || res.statusCode >= 300) {
-                    res.resume();
-                    return resolve(null);
-                }
-                let body = '';
-                res.on('data', c => body += c);
-                res.on('end', () => {
-                    try { resolve(JSON.parse(body)); } catch (_) { resolve(null); }
-                });
-            });
-            req.on('timeout', () => { req.destroy(); resolve(null); });
-            req.on('error', () => resolve(null));
-        } catch (_) {
-            resolve(null);
-        }
-    });
+async function httpGetJson(url, timeoutMs = 6500) {
+    const response = await fetch(url, { headers: { 'User-Agent': 'MarvidFlowStudio/1.0', Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+    if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    return response.json();
 }
 
 /**
  * Grounding Google Search via Gemini API (si google_api_key configurée)
  */
-function geminiGoogleSearch(queryText, apiKey, model = 'gemini-2.5-flash') {
-    return new Promise((resolve) => {
-        if (!apiKey) return resolve(null);
+async function geminiGoogleSearch(queryText, apiKey, model = 'gemini-2.5-flash') {
+        if (!apiKey) throw new Error('Clé Google absente');
         const postData = JSON.stringify({
             contents: [{
                 role: 'user',
@@ -369,7 +344,7 @@ Donne uniquement des faits vérifiés et datés (dates exactes, équipes/personn
             tools: [{ google_search: {} }]
         });
 
-        const req = https.request({
+        return await new Promise((resolve, reject) => { const req = https.request({
             hostname: 'generativelanguage.googleapis.com',
             path: `/v1beta/models/${model}:generateContent?key=${apiKey}`,
             method: 'POST',
@@ -378,12 +353,12 @@ Donne uniquement des faits vérifiés et datés (dates exactes, équipes/personn
                 'Content-Type': 'application/json',
                 'Content-Length': Buffer.byteLength(postData)
             },
-            timeout: 12000
+            timeout: 8000
         }, (res) => {
             let body = '';
             res.on('data', c => body += c);
             res.on('end', () => {
-                if (res.statusCode < 200 || res.statusCode >= 300) return resolve(null);
+                if (res.statusCode < 200 || res.statusCode >= 300) return reject(new Error(`Gemini HTTP ${res.statusCode}: ${body.slice(0, 300)}`));
                 try {
                     const data = JSON.parse(body);
                     const candidate = data.candidates?.[0];
@@ -393,18 +368,39 @@ Donne uniquement des faits vérifiés et datés (dates exactes, équipes/personn
                         .map(ch => ch.web?.title ? `${ch.web.title} (${ch.web.uri || ''})` : '')
                         .filter(Boolean)
                         .slice(0, 5);
-                    if (!txt) return resolve(null);
+                    if (!txt) return reject(new Error('Gemini n’a renvoyé aucun contenu exploitable.'));
                     resolve({ text: txt.trim(), sources });
-                } catch (_) {
-                    resolve(null);
+                } catch (err) {
+                    reject(new Error(`Réponse Gemini invalide : ${err.message}`));
                 }
             });
         });
-        req.on('timeout', () => { req.destroy(); resolve(null); });
-        req.on('error', () => resolve(null));
+        req.on('timeout', () => { req.destroy(); reject(new Error('Délai Gemini dépassé.')); });
+        req.on('error', reject);
         req.write(postData);
         req.end();
     });
+}
+
+async function tavilySearch(query, apiKey, maxResults = 6) {
+    if (!apiKey) throw new Error('Clé Tavily absente.');
+    const response = await fetch('https://api.tavily.com/search', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({ api_key: apiKey, query, search_depth: 'basic', topic: 'general', max_results: maxResults, include_answer: false, include_raw_content: false })
+    });
+    const body = await response.text();
+    if (!response.ok) throw new Error(`Tavily HTTP ${response.status}: ${body.slice(0, 300)}`);
+    let data;
+    try { data = JSON.parse(body); } catch (_) { throw new Error('Tavily a renvoyé une réponse JSON invalide.'); }
+    return (Array.isArray(data.results) ? data.results : []).map(item => ({ title: item.title || 'Source sans titre', url: item.url || '', content: item.content || '', publishedDate: item.published_date || '' })).filter(item => item.url && item.content);
+}
+
+async function testTavilySearch(apiKey) {
+    try {
+        if (!apiKey) return { success: false, error: 'Clé Tavily absente.' };
+        await tavilySearch('MarvidFlow video research test', apiKey, 1);
+        return { success: true, message: 'Connexion Tavily réussie.' };
+    } catch (err) { return { success: false, error: String(err.message || err).replaceAll(apiKey, '[clé masquée]').slice(0, 300) }; }
 }
 
 /**
@@ -416,7 +412,7 @@ async function performWebResearch(prompt = '', customScript = '', config = null)
     const norm = normalizeText(rawText);
 
     if (!rawText || rawText.length < 4) {
-        return { performed: false, summary: '', facts: [], sources: [] };
+        return { performed: false, summary: '', facts: [], sources: [], providerStatus: [] };
     }
 
     // Construire une requête de recherche propre (retirer les mots de commande vidéo)
@@ -429,24 +425,43 @@ async function performWebResearch(prompt = '', customScript = '', config = null)
 
     const facts = [];
     const sources = [];
-    const tasks = [];
+    const providerStatus = [];
+    if (cfg.__configLoadError) providerStatus.push({ provider: 'Configuration recherche', status: 'error', message: cfg.__configLoadError });
 
     // A. Gemini Google Search Grounding (source primaire la plus riche si clé disponible)
     const googleKey = (cfg.google_api_key || process.env.GOOGLE_API_KEY || '').trim();
-    if (googleKey) {
-        tasks.push((async () => {
-            let res = await geminiGoogleSearch(rawText, googleKey, 'gemini-2.5-flash');
-            if (!res) res = await geminiGoogleSearch(rawText, googleKey, cfg.gemini_model || 'gemini-2.0-flash');
-            if (res && res.text) {
-                facts.push(`[Recherche Google Live]\n${res.text.slice(0, 1400)}`);
-                if (Array.isArray(res.sources)) sources.push(...res.sources);
+    if (cfg.tavily_api_key || process.env.TAVILY_API_KEY) {
+        try {
+            const results = await tavilySearch(searchTopic, cfg.tavily_api_key || process.env.TAVILY_API_KEY);
+            if (!results.length) providerStatus.push({ provider: 'Tavily', status: 'no_results', message: 'Recherche réussie, aucun résultat exploitable.' });
+            else {
+                providerStatus.push({ provider: 'Tavily', status: 'success', message: `${results.length} résultat(s) vérifiable(s).` });
+                for (const item of results) {
+                    facts.push(`[${item.title}${item.publishedDate ? ` — ${item.publishedDate}` : ''}]\n${item.content.slice(0, 800)}`);
+                    sources.push(`${item.title} (${item.url})`);
+                }
             }
-        })());
-    }
+        } catch (err) { providerStatus.push({ provider: 'Tavily', status: 'error', message: String(err.message || err).replaceAll(cfg.tavily_api_key || process.env.TAVILY_API_KEY, '[clé masquée]').slice(0, 300) }); }
+    } else providerStatus.push({ provider: 'Tavily', status: 'skipped', message: 'Aucune clé Tavily configurée.' });
+
+    if (googleKey) {
+        try {
+            let res;
+            let firstError;
+            try { res = await geminiGoogleSearch(searchTopic, googleKey, cfg.gemini_model || 'gemini-3.5-flash-lite'); }
+            catch (err) {
+                firstError = err;
+                res = await geminiGoogleSearch(searchTopic, googleKey, 'gemini-flash-latest');
+            }
+            facts.push(`[Recherche Google Live]\n${res.text.slice(0, 1400)}`);
+            if (Array.isArray(res.sources)) sources.push(...res.sources);
+            providerStatus.push({ provider: 'Gemini Google Search', status: 'success', message: `${res.sources.length} source(s) citées.${firstError ? ' Repli Gemini Flash latest utilisé après échec du modèle configuré.' : ''}` });
+        } catch (err) { providerStatus.push({ provider: 'Gemini Google Search', status: 'error', message: String(err.message || err).replaceAll(googleKey, '[clé masquée]').slice(0, 300) }); }
+    } else providerStatus.push({ provider: 'Gemini Google Search', status: 'skipped', message: 'Aucune clé Google configurée.' });
 
     // B. TheSportsDB Public API (si football / match / classico détecté)
     if (/\b(clasico|classico|real madrid|barca|barcelona|psg|ligue des champions|champions league|football|match|premier league|liga|serie a|bundesliga)\b/i.test(norm)) {
-        tasks.push((async () => {
+        try {
             const eventQuery = /clasico|classico/i.test(norm)
                 ? 'Real Madrid vs Barcelona'
                 : searchTopic.split(' ').slice(0, 4).join(' ');
@@ -459,31 +474,9 @@ async function performWebResearch(prompt = '', customScript = '', config = null)
                 facts.push(`[Données Matchs TheSportsDB]\n${topEvents.join('\n')}`);
                 sources.push('TheSportsDB API');
             }
-        })());
+            providerStatus.push({ provider: 'TheSportsDB', status: events.length ? 'success' : 'no_results', message: events.length ? `${events.length} événement(s) trouvé(s).` : 'Aucun événement correspondant.' });
+        } catch (err) { providerStatus.push({ provider: 'TheSportsDB', status: 'error', message: err.message }); }
     }
-
-    // C. Wikipedia FR + DuckDuckGo Instant Answer (rapide et gratuit)
-    tasks.push((async () => {
-        const wikiSearch = await httpGetJson(`https://fr.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(searchTopic.slice(0, 60))}&limit=2&format=json`);
-        if (Array.isArray(wikiSearch) && Array.isArray(wikiSearch[1]) && wikiSearch[1][0]) {
-            const title = wikiSearch[1][0];
-            const summary = await httpGetJson(`https://fr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
-            if (summary && summary.extract) {
-                facts.push(`[Wikipedia: ${summary.title}]\n${summary.extract.slice(0, 600)}`);
-                if (summary.content_urls?.desktop?.page) sources.push(summary.content_urls.desktop.page);
-            }
-        }
-    })());
-
-    tasks.push((async () => {
-        const ddg = await httpGetJson(`https://api.duckduckgo.com/?q=${encodeURIComponent(searchTopic.slice(0, 80))}&format=json&no_html=1&skip_disambig=1`);
-        if (ddg && ddg.AbstractText) {
-            facts.push(`[DuckDuckGo: ${ddg.Heading || searchTopic}]\n${ddg.AbstractText.slice(0, 500)}`);
-            if (ddg.AbstractURL) sources.push(ddg.AbstractURL);
-        }
-    })());
-
-    await Promise.allSettled(tasks);
 
     const uniqueSources = [...new Set(sources)].slice(0, 6);
     const summary = facts.join('\n\n').slice(0, 2200);
@@ -494,7 +487,9 @@ async function performWebResearch(prompt = '', customScript = '', config = null)
         hasResults: facts.length > 0,
         summary,
         facts,
-        sources: uniqueSources
+        sources: uniqueSources,
+        providerStatus,
+        errors: providerStatus.filter(p => p.status === 'error')
     };
 }
 
@@ -504,5 +499,6 @@ module.exports = {
     loadCondensedRulesAndSkills,
     loadProjectScriptCatalog,
     scanRelevantLocalAssets,
-    performWebResearch
+    performWebResearch,
+    testTavilySearch
 };

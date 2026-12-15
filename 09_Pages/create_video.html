@@ -1290,60 +1290,6 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
         </div>
     </div>
 
-    <!-- GRAND MODAL FEUILLE DE ROUTE DE PRODUCTION IA (RÈGLE FEUILLE DE ROUTE UNIQUE) -->
-    <div class="script-modal-overlay" id="roadmapModalOverlay" onclick="handleRoadmapOverlayClick(event)">
-        <div class="script-modal-dialog roadmap-modal-dialog" style="max-width: 980px; width: 92vw; max-height: 88vh;">
-            <div class="script-modal-header">
-                <div style="display: flex; align-items: center; gap: 14px;">
-                    <div class="roadmap-modal-icon">
-                        <svg class="icon" viewBox="0 0 24 24" style="width: 20px; height: 20px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-                    </div>
-                    <div>
-                        <h2 class="script-modal-title" style="font-size: 17px;">Valider le storyboard</h2>
-                        <p class="script-modal-subtitle">Relisez et ajustez le découpage, les prompts d'images et les B-rolls avant de lancer la production.</p>
-                    </div>
-                </div>
-                <button type="button" class="script-modal-close" onclick="closeRoadmapModal()">✕</button>
-            </div>
-
-            <div class="roadmap-modal-meta">
-                <div class="roadmap-modal-meta-left">
-                    <span class="roadmap-file-chip">
-                        <svg class="icon" viewBox="0 0 24 24" style="width: 12px; height: 12px;"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>
-                        <span>feuille_de_route.md</span>
-                    </span>
-                    <span class="roadmap-generator-chip">⚡ Généré par Kombo IA</span>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <button type="button" class="roadmap-tool-btn" onclick="copyRoadmapContent()">
-                        <span>Copier</span>
-                    </button>
-                    <button type="button" class="roadmap-tool-btn" onclick="saveCurrentRoadmapChanges()">
-                        <span>Enregistrer les modifications</span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="roadmap-modal-body">
-                <textarea id="roadmapEditorTextarea" class="roadmap-editor"></textarea>
-                <div class="roadmap-editor-footer">
-                    <span>Astuce : modifiez les textes, les prompts d'illustration ou les timecodes directement ci-dessus.</span>
-                    <span id="roadmapStatusIndicator" class="roadmap-status"></span>
-                </div>
-            </div>
-
-            <div class="script-modal-footer">
-                <button type="button" class="btn-script-modal btn-secondary" onclick="closeRoadmapModal()">
-                    Fermer sans lancer
-                </button>
-                <button type="button" id="btnConfirmAndLaunchProduction" class="btn-script-modal btn-roadmap-confirm" onclick="confirmRoadmapAndLaunchProduction()">
-                    <span>Valider et lancer la production</span>
-                </button>
-            </div>
-        </div>
-    </div>
-
-
     <!-- MODAL DE NOTIFICATION DESIGNÉ (REMPLACE TOUS LES POPUPS / ALERTS JS) -->
     <div id="appNoticeModalOverlay" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(8px); z-index: 100000; align-items: center; justify-content: center;" onclick="handleAppNoticeOverlayClick(event)">
         <div style="max-width: 460px; width: 90vw; background: #0f121a; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 16px; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85); overflow: hidden;">

@@ -30,7 +30,8 @@ function parseArgs() {
 function resolveTargetUrl(target) {
     if (/^https?:\/\//i.test(target)) return target;
     const rel = target.replace(/\\/g, '/').replace(/^\.\//, '');
-    return `http://localhost:3000/${rel}`;
+    const port = Number(process.env.ACTIVE_STUDIO_PORT) || 3000;
+    return `http://localhost:${port}/${rel}`;
 }
 
 async function checkContrast() {
@@ -49,7 +50,7 @@ async function checkContrast() {
         executablePath,
         headless: true,
         protocolTimeout: 30000,
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--disable-dev-shm-usage']
     });
 
     try {
@@ -57,6 +58,34 @@ async function checkContrast() {
         await page.setViewport({ width: 1920, height: 1080 });
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
         await page.waitForFunction(() => window.__timeline && typeof window.__timeline.seek === 'function', { timeout: 10000 });
+
+        const visualRequirements = await page.evaluate(() => window.VIDEO_CONFIG?.visualRequirements || { requiresThreeD: false });
+        if (visualRequirements.requiresThreeD) {
+            for (const sceneId of visualRequirements.threeSceneIds || []) {
+                const start = await page.evaluate(id => {
+                    const segment = (window.VIDEO_CONFIG?.segments || []).find(s => String(s.id) === String(id));
+                    return segment ? Number(segment.start || 0) : 0;
+                }, sceneId);
+                await page.evaluate(time => window.__timeline.seek(time), start);
+                await new Promise(r => setTimeout(r, 40));
+            }
+            const audit = await page.evaluate(() => {
+                const expected = window.VIDEO_CONFIG?.visualRequirements?.threeSceneIds || [];
+                const renderers = window.__MARVID_WEBGL_RENDERERS || [];
+                return expected.map(id => {
+                    const canvasId = `three_scene_${id}`;
+                    const canvas = document.getElementById(canvasId);
+                    const gl = canvas && (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'));
+                    const renderer = renderers.find(entry => entry.canvasId === canvasId);
+                    return { id, canvas: Boolean(canvas), context: Boolean(gl && gl.getContextAttributes()), renders: renderer?.renders || 0, meshes: renderer?.meshes || 0 };
+                });
+            });
+            const invalid = audit.filter(item => !item.canvas || !item.context || item.renders < 1 || item.meshes < 1);
+            if (invalid.length) {
+                throw new Error(`Validation 3D refusée : aucun modèle WebGL réellement dessiné pour ${invalid.map(item => `scène ${item.id} (canvas=${item.canvas}, contexte=${item.context}, rendus=${item.renders}, maillages=${item.meshes})`).join('; ')}.`);
+            }
+            console.log(`✅ 3D VALIDÉE : ${audit.length} scène(s), canvas WebGL actif(s), maillages réellement dessinés.`);
+        }
 
         const duration = await page.evaluate(() => window.__timeline.duration());
         const sampleTimes = cliTimes && cliTimes.length > 0

@@ -125,6 +125,7 @@ const DEFAULT_CONFIG = {
     pref_subtitle_style: "type-wordbyword",
     gemini_model: "gemini-3.5-flash-lite",
     google_api_key: "",
+    tavily_api_key: "",
     elevenlabs_api_key: "",
     elevenlabs_voice_id: "N2lVS1w4EtoT3dr4eOWO",
     elevenlabs_model_id: "eleven_multilingual_v2",
@@ -137,7 +138,12 @@ const DEFAULT_CONFIG = {
     groq_api_key: "",
     groq_model: "llama-3.1-8b-instant",
     openrouter_api_key: "",
-    openrouter_model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+    openrouter_model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    agentrouter_api_key: "",
+    agentrouter_model: "deepseek-v4.1-flash",
+    cloudflare_account_id: "",
+    cloudflare_api_token: "",
+    cloudflare_model: "@cf/meta/llama-3.1-8b-instruct"
 };
 
 // Initialisation automatique transparente sans aucune manipulation technique de l'utilisateur
@@ -1068,10 +1074,16 @@ const server = http.createServer(async (req, res) => {
             if (job.status === 'processing') {
                 const isJobClient = Boolean(job.isClient || job.clientName);
                 const vidPath = job.videoUrl || (isJobClient ? `Clients/${job.clientName}/${job.fileName}` : (job.channelId ? `03_Chaines/${job.channelId}/${job.fileName}` : `04_Videos/${job.fileName}`));
-                const existingIdx = videos.findIndex(v => v.path === vidPath || (job.fileName && (v.name === job.fileName || v.name === `${job.fileName}.html`)));
+                // Le même nom peut exister dans plusieurs chaînes ou dans les
+                // vidéos indépendantes : seule l'identité du chemin évite de
+                // rattacher le job au mauvais enregistrement.
+                const normalizedJobPath = String(vidPath || '').replace(/\\/g, '/');
+                const existingIdx = videos.findIndex(v => String(v.path || '').replace(/\\/g, '/') === normalizedJobPath);
                 if (existingIdx !== -1) {
                     videos[existingIdx].status = 'processing';
                     videos[existingIdx].jobId = jId;
+                    videos[existingIdx].channelId = job.channelId || null;
+                    videos[existingIdx].channelName = job.channelName || videos[existingIdx].channelName || null;
                     if (isJobClient) videos[existingIdx].isClient = true;
                 } else {
                     const cleanName = job.fileName ? (job.fileName.endsWith('.html') ? job.fileName : `${job.fileName}.html`) : 'Vidéo en cours...';
@@ -1684,6 +1696,22 @@ const server = http.createServer(async (req, res) => {
         req.on('end', async () => {
             try {
                 const data = JSON.parse(body || '{}');
+                if (!data.isClient) {
+                    let sceneCount = 0;
+                    try {
+                        const parsed = require('./roadmap_generator.cjs').parseRoadmapMarkdown(data.roadmapContent);
+                        sceneCount = Array.isArray(parsed?.scenes) ? parsed.scenes.length : 0;
+                    } catch (_) {}
+                    if (sceneCount < 1) {
+                        res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                        return res.end(JSON.stringify({ error: 'Le storyboard validé est absent ou illisible dans la demande. Aucune vidéo n’a été lancée ; rouvre le storyboard et valide-le à nouveau.' }));
+                    }
+                }
+                // Le brand kit conserve l'identifiant sélectionné même si un
+                // formulaire ancien ou une reprise omet channelId.
+                if (!data.channelId && data.channelBrandKit && data.channelBrandKit.id) {
+                    data.channelId = data.channelBrandKit.id;
+                }
                 if (data.channelId) data.channelId = String(data.channelId).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
                 const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
@@ -1705,6 +1733,7 @@ const server = http.createServer(async (req, res) => {
                     videoUrl: expectedPath,
                     fileName: cleanFn,
                     channelId: data.channelId || null,
+                    channelName: data.channelBrandKit && data.channelBrandKit.name ? data.channelBrandKit.name : null,
                     format: data.format || '16:9',
                     duration: data.duration || 20,
                     error: null
@@ -1728,6 +1757,11 @@ const server = http.createServer(async (req, res) => {
                                 type: logType || 'info'
                             });
                         });
+
+                        const expectedChannelFolder = data.channelId && !data.isClient && !data.clientName ? `03_Chaines/${data.channelId}/` : '';
+                        if (expectedChannelFolder && !String(result.videoUrl || '').replace(/\\/g, '/').startsWith(expectedChannelFolder)) {
+                            throw new Error(`La vidéo devait être enregistrée dans la chaîne ${data.channelId}, mais le pipeline a renvoyé : ${result.videoUrl || 'aucun chemin'}`);
+                        }
 
                         jobState.status = 'completed';
                         jobState.progress = 100;
@@ -1763,7 +1797,8 @@ const server = http.createServer(async (req, res) => {
                 res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate', 'Pragma': 'no-cache', 'Expires': '0' });
                 return res.end(JSON.stringify({ 
                     success: true, 
-                    jobId: jobId 
+                    jobId: jobId,
+                    videoUrl: expectedPath
                 }));
             } catch (err) {
                 console.error('Erreur create-video-start :', err);
@@ -1795,11 +1830,37 @@ const server = http.createServer(async (req, res) => {
                     try {
                         const cp = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
                         if (cp.payload) {
-                            resumePayload = { ...cp.payload, ...data, resume: true, targetVideo: videoTarget };
+                            // Le bouton de reprise ne renvoie que le chemin et parfois
+                            // une chaîne vide : ne pas écraser avec elle les réglages
+                            // et le storyboard sauvegardés dans le checkpoint.
+                            resumePayload = {
+                                ...cp.payload,
+                                ...data,
+                                channelId: data.channelId || cp.payload.channelId || null,
+                                resume: true,
+                                targetVideo: videoTarget
+                            };
+                        }
+                        const savedPlanIsValid = Array.isArray(cp.plan?.scenes) && cp.plan.scenes.length > 0;
+                        let savedRoadmapIsValid = false;
+                        if (cp.payload?.roadmapContent) {
+                            try {
+                                const parsed = require('./roadmap_generator.cjs').parseRoadmapMarkdown(cp.payload.roadmapContent);
+                                savedRoadmapIsValid = Array.isArray(parsed?.scenes) && parsed.scenes.length > 0;
+                            } catch (_) {}
+                        }
+                        if (!savedPlanIsValid && !savedRoadmapIsValid) {
+                            res.writeHead(409, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                            return res.end(JSON.stringify({ error: 'Cette reprise ne contient ni plan de scènes ni storyboard validé. Aucune étape n’a été relancée. Retourne au formulaire pour générer et valider un storyboard.' }));
                         }
                     } catch (e) {
                         console.warn("[Resume API] Erreur lecture checkpoint:", e.message);
+                        res.writeHead(409, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                        return res.end(JSON.stringify({ error: 'Le checkpoint est illisible ; cette reprise a été arrêtée. Relance la vidéo depuis un storyboard validé.' }));
                     }
+                } else {
+                    res.writeHead(409, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                    return res.end(JSON.stringify({ error: 'Checkpoint de reprise introuvable. Recrée la vidéo depuis le formulaire et valide son storyboard.' }));
                 }
 
                 const jobId = `job_resume_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -1877,6 +1938,96 @@ const server = http.createServer(async (req, res) => {
                 console.error('Erreur create-video-resume :', err);
                 res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
                 return res.end(JSON.stringify({ error: err.message }));
+            }
+        });
+        return;
+    }
+
+    // Diagnostic du journal du pipeline : utilise les journaux réels et vérifie la possibilité de reprise.
+    if (cleanUrl === '/api/video-process-debug' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => { body += chunk; });
+        req.on('end', async () => {
+            try {
+                const data = JSON.parse(body || '{}');
+                const job = data.jobId ? activeCreationJobs.get(data.jobId) : null;
+                const video = String(data.video || job?.videoUrl || '').slice(0, 500);
+                const suppliedLogs = String(data.logs || '').slice(-7000);
+                const errorText = String(job?.error || '').slice(0, 1500);
+                let logs = [errorText, suppliedLogs].filter(Boolean).join('\n').replace(/(?:AIza[\w-]{20,}|sk-[\w-]{16,}|Bearer\s+[\w.-]+)/gi, '[secret masqué]');
+
+                let checkpointValid = false;
+                let checkpointResumable = false;
+                let checkpointMessage = '';
+                if (video) {
+                    try {
+                        const fullPath = resolveUserDataPath(video);
+                        const checkpointPath = fullPath.replace(/\.html$/i, '') + '.checkpoint.json';
+                        if (fs.existsSync(checkpointPath)) {
+                            const checkpoint = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
+                            if (checkpoint.error && !logs.includes(String(checkpoint.error))) {
+                                logs = [logs, String(checkpoint.error).slice(0, 1500)].filter(Boolean).join('\n').replace(/(?:AIza[\w-]{20,}|sk-[\w-]{16,}|Bearer\s+[\w.-]+)/gi, '[secret masqué]');
+                            }
+                            checkpointValid = Array.isArray(checkpoint.plan?.scenes) && checkpoint.plan.scenes.length > 0;
+                            if (!checkpointValid && checkpoint.payload?.roadmapContent) {
+                                try {
+                                    const parsed = require('./roadmap_generator.cjs').parseRoadmapMarkdown(checkpoint.payload.roadmapContent);
+                                    checkpointValid = Array.isArray(parsed?.scenes) && parsed.scenes.length > 0;
+                                } catch (_) {}
+                            }
+                            checkpointResumable = checkpointValid && checkpoint.status !== 'completed';
+                            checkpointMessage = checkpointValid ? 'Un checkpoint contenant des scènes valides est disponible.' : 'Le checkpoint existe, mais ne contient pas de storyboard exploitable.';
+                        } else checkpointMessage = 'Aucun checkpoint de reprise trouvé pour cette vidéo.';
+                    } catch (checkpointErr) { checkpointMessage = `Checkpoint inaccessible ou invalide : ${checkpointErr.message}`; }
+                }
+
+                let diagnosis = null;
+                let provider = 'Règles de diagnostic locales';
+                if (logs) {
+                    const lower = logs.toLowerCase();
+                    if (/storyboard|roadmap|scenes? valide|plan de scènes/.test(lower)) {
+                        diagnosis = { title: 'Storyboard absent ou invalide', explanation: 'Le pipeline ne reçoit pas un plan de scènes exploitable. La génération ne peut pas continuer correctement sans ce plan.', actions: ['Retourne au formulaire, rouvre le storyboard et valide-le à nouveau.', 'Relance la création depuis le formulaire plutôt que depuis une ancienne reprise.'] };
+                    } else if (/429|rate.?limit|quota/.test(lower)) {
+                        diagnosis = { title: 'Limite du fournisseur IA atteinte', explanation: 'Le fournisseur a refusé la requête à cause d’une limite de débit ou de quota.', actions: ['Attends quelques minutes puis reprends la création.', 'Vérifie le quota et la clé du fournisseur IA dans les réglages.'] };
+                    } else if (/401|403|api.?key|unauthorized|permission denied/.test(lower)) {
+                        diagnosis = { title: 'Authentification du service refusée', explanation: 'La clé ou les droits du service utilisé semblent invalides ou insuffisants.', actions: ['Vérifie la clé API et le fournisseur sélectionné dans les réglages.', 'Enregistre la configuration, puis relance la création.'] };
+                    } else if (/enoent|no such file|introuvable|not found/.test(lower)) {
+                        diagnosis = { title: 'Fichier ou ressource introuvable', explanation: 'Une étape du pipeline n’a pas trouvé un fichier ou une ressource attendue.', actions: ['Vérifie le chemin et la présence de l’asset cité dans le journal.', 'Relance l’étape après avoir rétabli la ressource manquante.'] };
+                    } else if (/timeout|timed out|econnreset|fetch failed|network|socket hang up/.test(lower)) {
+                        diagnosis = { title: 'Interruption réseau ou délai dépassé', explanation: 'La requête n’a pas abouti dans le délai prévu ou la connexion a été interrompue.', actions: ['Vérifie la connexion et l’état du fournisseur concerné.', 'Réessaie depuis le checkpoint si le bouton de reprise est proposé.'] };
+                    }
+                }
+
+                if (!diagnosis && logs) {
+                    try {
+                        const { callAiKomboWithMeta } = require('./ai_kombo.cjs');
+                        const result = await callAiKomboWithMeta(
+                            'Tu aides à diagnostiquer des erreurs d’un pipeline local de création vidéo. Base-toi uniquement sur les traces fournies. Ne prétends jamais avoir corrigé l’application. Réponds uniquement en JSON valide avec les champs title, explanation et actions (tableau de 1 à 4 étapes concrètes), en français. Ne recommande aucune suppression de données ni changement risqué.',
+                            `Analyse ces extraits d’erreur (secrets masqués) et propose des actions concrètes.\n${logs}`,
+                            0.2
+                        );
+                        const raw = String(result.data || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+                        const parsed = JSON.parse(raw);
+                        if (parsed.title && parsed.explanation && Array.isArray(parsed.actions)) {
+                            diagnosis = { title: String(parsed.title).slice(0, 180), explanation: String(parsed.explanation).slice(0, 900), actions: parsed.actions.slice(0, 4).map(item => String(item).slice(0, 300)) };
+                            provider = `${result.provider} (${result.model})`;
+                        }
+                    } catch (aiErr) {
+                        console.warn('[Video Debug] Diagnostic IA indisponible :', aiErr.message);
+                    }
+                }
+
+                if (!diagnosis) diagnosis = logs
+                    ? { title: 'Cause non déterminée avec certitude', explanation: 'Les traces ne correspondent pas à une erreur connue et le diagnostic IA n’a pas pu fournir une analyse fiable.', actions: ['Copie les erreurs et vérifie la dernière étape marquée en échec.', 'Vérifie les réglages du fournisseur ou de l’asset mentionné, puis relance la création.'] }
+                    : { title: 'Aucune erreur détectée dans le journal', explanation: 'Le journal transmis ne contient pas de ligne d’erreur ou d’avertissement à analyser.', actions: ['Laisse le processus tourner si une étape est encore active.', 'Si la création est bloquée, recharge son journal et relance le diagnostic.'] };
+
+                const canResume = Boolean(video && checkpointResumable && (!job || ['error', 'interrupted'].includes(job.status)));
+                if (canResume && !diagnosis.actions.some(action => /reprend|checkpoint/i.test(action))) diagnosis.actions.push('Tu peux reprendre depuis le checkpoint disponible.');
+                res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+                return res.end(JSON.stringify({ success: true, ...diagnosis, provider, canResume, checkpoint: checkpointMessage }));
+            } catch (err) {
+                res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                return res.end(JSON.stringify({ success: false, error: err.message }));
             }
         });
         return;
@@ -2031,6 +2182,59 @@ const server = http.createServer(async (req, res) => {
                 return res.end(JSON.stringify(result));
             } catch (err) {
                 res.writeHead(500, { 'Content-Type': 'application/json' });
+                return res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+        });
+        return;
+    }
+
+    if (cleanUrl === '/api/ai/agentrouter-models' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => { body += chunk; if (body.length > 20000) req.destroy(); });
+        req.on('end', async () => {
+            try {
+                const data = JSON.parse(body || '{}');
+                const { discoverWorkingAgentRouterModels } = require('./ai_kombo.cjs');
+                const result = await discoverWorkingAgentRouterModels(data.apiKey);
+                res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+                return res.end(JSON.stringify({ success: true, ...result }));
+            } catch (err) {
+                res.writeHead(502, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+                return res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+        });
+        return;
+    }
+
+    if (cleanUrl === '/api/research/test' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => { body += chunk; });
+        req.on('end', async () => {
+            try {
+                const data = JSON.parse(body || '{}');
+                const cfg = data.key ? { tavily_api_key: String(data.key) } : (fs.existsSync(getResolvedConfigPath()) ? JSON.parse(fs.readFileSync(getResolvedConfigPath(), 'utf8')) : DEFAULT_CONFIG);
+                const result = await require('./video_context.cjs').testTavilySearch(cfg.tavily_api_key);
+                res.writeHead(result.success ? 200 : 502, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                return res.end(JSON.stringify(result));
+            } catch (err) {
+                res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                return res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+        });
+        return;
+    }
+
+    if (cleanUrl === '/api/background-removal/test' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => { body += chunk; if (body.length > 12000) req.destroy(); });
+        req.on('end', async () => {
+            try {
+                const data = JSON.parse(body || '{}');
+                const result = await require('./remove_bg.cjs').testBackgroundRemovalApiKey(data.key);
+                res.writeHead(result.success ? 200 : 422, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+                return res.end(JSON.stringify(result));
+            } catch (err) {
+                res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
                 return res.end(JSON.stringify({ success: false, error: err.message }));
             }
         });
@@ -2376,6 +2580,40 @@ const server = http.createServer(async (req, res) => {
             });
             return;
         }
+    }
+
+    // Ouvrir dans l’explorateur l’emplacement d’un rendu existant uniquement.
+    if (/^\/api\/reveal-render\/?$/.test(cleanUrl) && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => {
+            body += chunk;
+            if (body.length > 8192) req.destroy();
+        });
+        req.on('end', () => {
+            try {
+                const payload = JSON.parse(body || '{}');
+                const name = typeof payload.name === 'string' ? payload.name : '';
+                const rendusDir = path.resolve(USER_DATA_DIR, '08_Rendus');
+                if (!name || path.basename(name) !== name || !name.toLowerCase().endsWith('.mp4')) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: false, error: 'Nom de rendu invalide.' }));
+                }
+                const targetPath = path.resolve(rendusDir, name);
+                if (path.dirname(targetPath) !== rendusDir || !fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
+                    res.writeHead(404, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: false, error: 'Fichier rendu introuvable.' }));
+                }
+                if (process.platform === 'win32') execFile('explorer.exe', ['/select,', targetPath]);
+                else if (process.platform === 'darwin') execFile('open', ['-R', targetPath]);
+                else execFile('xdg-open', [rendusDir]);
+                res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+                res.end(JSON.stringify({ success: true }));
+            } catch (error) {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: false, error: 'Impossible d’ouvrir l’emplacement du rendu.' }));
+            }
+        });
+        return;
     }
 
     // 5e3. API pour ouvrir directement l'explorateur Windows dans le dossier sécurisé AutoFrame (%APPDATA%/AutoFrame)

@@ -2100,7 +2100,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             btn.disabled = true;
             btn.setAttribute('aria-busy', 'true');
             btn.setAttribute('aria-label', 'Préparation du storyboard en cours');
-            btn.innerHTML = `<svg class="btn-generate-spinner" viewBox="0 0 24 24" role="img" aria-label="Chargement"><circle cx="12" cy="12" r="9" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-dasharray="42 16"></circle></svg>`;
+            btn.innerHTML = `<span class="btn-generate-spinner" role="status" aria-label="Chargement"><i></i><i></i><i></i></span>`;
 
             const btnRoadmap = document.getElementById('btnRoadmapTrigger');
             const btnRoadmapText = document.getElementById('btnRoadmapText');
@@ -2327,93 +2327,16 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         };
 
         // =========================================================================
-        // GESTION DU GRAND MODAL FEUILLE DE ROUTE (ROADMAP PRODUCTION)
+        // Navigation vers la page complète de feuille de route.
         // =========================================================================
 
-        async function openRoadmapModal(preloadContent) {
-            const overlay = document.getElementById('roadmapModalOverlay');
-            const textarea = document.getElementById('roadmapEditorTextarea');
-            const statusEl = document.getElementById('roadmapStatusIndicator');
-
-            if (statusEl) statusEl.textContent = '';
-
-            if (preloadContent && textarea) {
-                textarea.value = preloadContent;
-            } else if (textarea && (!textarea.value || textarea.value.trim().length === 0)) {
-                try {
-                    const resp = await fetch('/api/get-roadmap');
-                    const data = await resp.json();
-                    if (data && data.content) {
-                        textarea.value = data.content;
-                    }
-                } catch (e) {
-                    console.error('Erreur lecture feuille de route:', e);
-                }
-            }
-
-            if (overlay) {
-                overlay.classList.add('open');
-                overlay.style.display = 'flex';
-                overlay.style.opacity = '1';
-                overlay.style.pointerEvents = 'auto';
-                document.body.style.overflow = 'hidden';
-            }
-        }
-
-        function closeRoadmapModal() {
-            const overlay = document.getElementById('roadmapModalOverlay');
-            if (overlay) {
-                overlay.classList.remove('open');
-                overlay.style.display = 'none';
-                overlay.style.opacity = '0';
-                overlay.style.pointerEvents = 'none';
-                document.body.style.overflow = '';
-            }
-        }
-
-        function handleRoadmapOverlayClick(e) {
-            if (e.target && e.target.id === 'roadmapModalOverlay') {
-                closeRoadmapModal();
-            }
-        }
-
-        async function saveCurrentRoadmapChanges() {
-            const textarea = document.getElementById('roadmapEditorTextarea');
-            const statusEl = document.getElementById('roadmapStatusIndicator');
-            if (!textarea) return;
-
-            try {
-                if (statusEl) statusEl.textContent = 'Enregistrement...';
-                const resp = await fetch('/api/save-roadmap', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ content: textarea.value })
-                });
-                const res = await resp.json();
-                if (res.success && statusEl) {
-                    statusEl.textContent = '✓ Modifications enregistrées dans feuille_de_route.md !';
-                    setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 3500);
-                }
-            } catch (err) {
-                if (statusEl) statusEl.textContent = `❌ Erreur : ${err.message}`;
-            }
-        }
-
-        function copyRoadmapContent() {
-            const textarea = document.getElementById('roadmapEditorTextarea');
-            const statusEl = document.getElementById('roadmapStatusIndicator');
-            if (!textarea) return;
-
-            navigator.clipboard.writeText(textarea.value).then(() => {
-                if (statusEl) {
-                    statusEl.textContent = '✓ Contenu copié dans le presse-papier !';
-                    setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 3000);
-                }
-            }).catch(() => {
-                textarea.select();
-                document.execCommand('copy');
-                if (statusEl) statusEl.textContent = '✓ Contenu copié !';
-            });
+        function openRoadmapPage(preloadContent) {
+            const pendingPayload = window._currentPendingVideoPayload;
+            if (!pendingPayload) return;
+            localStorage.setItem('vibeeditor_storyboard_payload', JSON.stringify(pendingPayload));
+            if (preloadContent) sessionStorage.setItem('vibeeditor_storyboard_content', preloadContent);
+            else sessionStorage.removeItem('vibeeditor_storyboard_content');
+            window.location.assign(new URL('home.html#storyboard', window.location.href).href);
         }
 
         /**
@@ -2422,69 +2345,15 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
          * 2. Stocke le payload dans localStorage
          * 3. Redirige vers video_processus.html
          */
-        async function confirmRoadmapAndLaunchProduction() {
-            const btnConfirm = document.getElementById('btnConfirmAndLaunchProduction');
-            const textarea = document.getElementById('roadmapEditorTextarea');
-            const payload = window._currentPendingVideoPayload;
-
-            if (!payload) {
-                showAppNotice('Aucune configuration vidéo en attente. Veuillez d’abord renseigner un prompt.', 'Information', 'warning');
-                return;
-            }
-
-            if (btnConfirm) {
-                btnConfirm.disabled = true;
-                btnConfirm.innerHTML = `<span>Validation & Vidage de la feuille de route...</span>`;
-            }
-
-            try {
-                const roadmapContent = textarea ? textarea.value : '';
-                payload.roadmapContent = roadmapContent;
-
-                // RÈGLE FORMELLE : Valider puis VIDER le fichier unique feuille_de_route.md
-                await fetch('/api/validate-roadmap', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ content: roadmapContent })
-                });
-
-                // Sauvegarder dans localStorage pour la page de process
-                localStorage.setItem('vibeeditor_pending_creation', JSON.stringify(payload));
-
-                // Fermer le modal
-                closeRoadmapModal();
-
-                // Redirection vers video_processus.html
-                const targetUrl = payload.channelId 
-                    ? `video_processus.html?channel=${encodeURIComponent(payload.channelId)}` 
-                    : 'video_processus.html';
-                window.location.href = targetUrl;
-
-            } catch (err) {
-                console.error('Erreur confirmation roadmap:', err);
-                showAppNotice(`Erreur lors de la validation : ${err.message}`, 'Erreur', 'error');
-                if (btnConfirm) {
-                    btnConfirm.disabled = false;
-                    btnConfirm.innerHTML = `<span>Valider et Lancer la Production 🚀</span>`;
-                }
-            }
-        }
-
         // Liaison globale impérative pour les handlers HTML et écouteurs directs
-        window.openRoadmapModal = openRoadmapModal;
-        window.closeRoadmapModal = closeRoadmapModal;
-        window.handleRoadmapOverlayClick = handleRoadmapOverlayClick;
-        window.saveCurrentRoadmapChanges = saveCurrentRoadmapChanges;
-        window.copyRoadmapContent = copyRoadmapContent;
-        window.confirmRoadmapAndLaunchProduction = confirmRoadmapAndLaunchProduction;
-
+        window.openRoadmapPage = openRoadmapPage;
         // Écouteur direct sur le bouton large de déclenchement
         const btnRoadmapEl = document.getElementById('btnRoadmapTrigger');
         if (btnRoadmapEl) {
             btnRoadmapEl.addEventListener('click', (e) => {
                 e.preventDefault();
                 if (!btnRoadmapEl.disabled) {
-                    openRoadmapModal();
+                    openRoadmapPage();
                 }
             });
             // RÈGLE : Le bouton démarre STRICTEMENT désactivé en attente du clic « Créer la vidéo »

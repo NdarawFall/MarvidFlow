@@ -184,9 +184,9 @@
         let _cachedIframeAudios = [];
 
         function getScrubberWidth() {
-            if (_cachedScrubberWidth <= 0 && scrubberTrack) {
-                _cachedScrubberWidth = scrubberTrack.clientWidth || 0;
-            }
+            // Relire la largeur réelle : le Studio peut être masqué quand la
+            // fenêtre change de taille ou quand on revient d'un autre panneau.
+            if (scrubberTrack) _cachedScrubberWidth = scrubberTrack.getBoundingClientRect().width || scrubberTrack.clientWidth || 0;
             return _cachedScrubberWidth;
         }
 
@@ -208,6 +208,16 @@
             return { videos: _cachedIframeVideos, audios: _cachedIframeAudios };
         }
 
+        // Une timeline GSAP munie d'un onUpdate dessine déjà chaque frame (Three.js/canvas inclus).
+        // La rappeler via renderAt pendant la lecture la seekait en boucle et mettait GSAP en pause.
+        function iframeTimelineRendersFrames(win) {
+            try {
+                return Boolean(win && win.tl && typeof win.tl.eventCallback === 'function' && win.tl.eventCallback('onUpdate'));
+            } catch (e) {
+                return false;
+            }
+        }
+
         function updateTimelineUI() {
             if (totalFrames <= 0 || duration <= 0) {
                 playhead.style.transform = 'translate3d(0px, 0, 0)';
@@ -225,7 +235,8 @@
             const progress = Math.min(1, Math.max(0, currentFrame / totalFrames));
             const trackW = getScrubberWidth();
             if (trackW > 0) {
-                playhead.style.transform = `translate3d(${(progress * trackW).toFixed(2)}px, 0, 0)`;
+                const travel = Math.max(0, trackW - (playhead.offsetWidth || 2));
+                playhead.style.transform = `translate3d(${(progress * travel).toFixed(2)}px, 0, 0)`;
             } else {
                 playhead.style.left = `${(progress * 100).toFixed(3)}%`;
             }
@@ -321,7 +332,12 @@
                         }
                     } catch (e) {}
                 }
-                if (typeof win.renderAt === 'function') {
+                if (iframeTimelineRendersFrames(win)) {
+                    const iframeTimeline = getIframeTimeline();
+                    if (iframeTimeline && typeof iframeTimeline.seek === 'function') {
+                        try { iframeTimeline.seek(timeInSeconds, false); } catch (e) {}
+                    }
+                } else if (typeof win.renderAt === 'function') {
                     try { win.renderAt(timeInSeconds); } catch (e) {}
                 }
                 if (doc) {
@@ -396,7 +412,7 @@
                 const doc = previewFrame.contentDocument || win.document;
                 const t = (typeof targetTime === 'number') ? targetTime : (currentFrame / FPS);
 
-                if (typeof win.renderAt === 'function') {
+                if (typeof win.renderAt === 'function' && !iframeTimelineRendersFrames(win)) {
                     try { win.renderAt(t); } catch (e) {}
                 }
 
@@ -500,7 +516,7 @@
                         }
                     } catch (e) {}
                 }
-                if (typeof win.renderAt === 'function') {
+                if (typeof win.renderAt === 'function' && !iframeTimelineRendersFrames(win)) {
                     try { win.renderAt(timeInSeconds); } catch (e) {}
                 }
 
@@ -596,16 +612,11 @@
                 const win = previewFrame.contentWindow;
                 const doc = previewFrame.contentDocument || win.document;
 
-                // 1. Redemarrer la timeline GSAP maitresse via restart()
-                //    restart() est plus fiable que seek(0)+play() pour les fromTo tweens
-                //    car il reinitialise proprement l'etat interne des tweens.
-                if (win.tl && typeof win.tl.restart === 'function') {
+                // Le Studio garde la maîtrise de l'horloge si la composition expose son API.
+                if (win.__timeline && typeof win.__timeline.seek === 'function') {
+                    try { win.__timeline.seek(0, false); } catch (e) {}
+                } else if (win.tl && typeof win.tl.restart === 'function') {
                     try { win.tl.restart(); } catch (e) {}
-                } else if (win.__timeline) {
-                    try {
-                        if (typeof win.__timeline.seek === 'function') win.__timeline.seek(0, false);
-                        if (typeof win.__timeline.play === 'function') win.__timeline.play();
-                    } catch (e) {}
                 } else {
                     const tl = getIframeTimeline();
                     if (tl) {
@@ -800,8 +811,9 @@
         function handleScrub(e) {
             if (totalFrames <= 0) return;
             const rect = _scrubRect || scrubberTrack.getBoundingClientRect();
-            const posX = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-            const progress = rect.width > 0 ? posX / rect.width : 0;
+            const travel = Math.max(1, rect.width - (playhead.offsetWidth || 2));
+            const posX = Math.max(0, Math.min(e.clientX - rect.left, travel));
+            const progress = travel > 0 ? posX / travel : 0;
             currentFrame = Math.round(progress * totalFrames);
             updateTimelineUI();
         }
@@ -1352,12 +1364,16 @@
                 const subTrackRow = document.getElementById('subtitlesTrackRow');
                 const voiceTrackRow = document.getElementById('voiceTrackRow');
                 const musicTrackRow = document.getElementById('musicTrackRow');
+                const titlesTrackRow = document.getElementById('titlesTrackRow');
+                const sfxTrackRow = document.getElementById('sfxTrackRow');
 
                 if (!videoTrackRow) return;
                 videoTrackRow.innerHTML = '';
                 if (subTrackRow) subTrackRow.innerHTML = '';
                 if (voiceTrackRow) voiceTrackRow.innerHTML = '';
                 if (musicTrackRow) musicTrackRow.innerHTML = '';
+                if (titlesTrackRow) titlesTrackRow.innerHTML = '';
+                if (sfxTrackRow) sfxTrackRow.innerHTML = '';
 
                 if (!config) return;
 
@@ -1375,8 +1391,24 @@
                         clip.style.left = `${leftPct}%`;
                         clip.style.width = `${widthPct}%`;
                         clip.title = `${segLabel} (${segStart.toFixed(1)}s - ${segEnd.toFixed(1)}s)`;
-                        clip.innerHTML = `<span class="clip-title">${segLabel}</span>`;
+                        const clipLabel = document.createElement('span');
+                        clipLabel.className = 'clip-title';
+                        clipLabel.textContent = segLabel;
+                        clip.appendChild(clipLabel);
                         videoTrackRow.appendChild(clip);
+
+                        if (titlesTrackRow && (seg.title || seg.headline || seg.label)) {
+                            const titleClip = document.createElement('div');
+                            titleClip.className = 'track-clip clip-title-track';
+                            titleClip.style.left = `${leftPct}%`;
+                            titleClip.style.width = `${widthPct}%`;
+                            titleClip.title = `Titre : ${seg.title || seg.headline || seg.label}`;
+                            const titleLabel = document.createElement('span');
+                            titleLabel.className = 'clip-title';
+                            titleLabel.textContent = seg.title || seg.headline || seg.label;
+                            titleClip.appendChild(titleLabel);
+                            titlesTrackRow.appendChild(titleClip);
+                        }
                     });
                 }
 
@@ -1413,6 +1445,19 @@
                     mClip.title = `Musique : ${mName}`;
                     mClip.innerHTML = `<span class="clip-title">${mName}</span>`;
                     musicTrackRow.appendChild(mClip);
+                }
+
+                if (sfxTrackRow && config.audio && config.audio.soundDesign) {
+                    const sfxClip = document.createElement('div');
+                    sfxClip.className = 'track-clip clip-sfx';
+                    sfxClip.style.left = '0%';
+                    sfxClip.style.width = '100%';
+                    sfxClip.title = 'Sound design prévu dans la composition';
+                    const sfxLabel = document.createElement('span');
+                    sfxLabel.className = 'clip-title';
+                    sfxLabel.textContent = 'Effets sonores';
+                    sfxClip.appendChild(sfxLabel);
+                    sfxTrackRow.appendChild(sfxClip);
                 }
             } catch(e) {}
         }

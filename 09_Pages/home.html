@@ -38,7 +38,7 @@
         } catch(e) {}
     </script>
 
-    <!-- ÉCRAN DE CHARGEMENT INITIAL (FOND FLOU + CERCLE LUMINEUX) -->
+    <!-- ÉCRAN DE CHARGEMENT INITIAL -->
     <div id="appInitialLoader" style="
         position: fixed;
         inset: 0;
@@ -53,38 +53,10 @@
         gap: 22px;
         transition: opacity 0.35s ease, visibility 0.35s ease;
     ">
-        <div style="position: relative; width: 60px; height: 60px;">
-            <div style="
-                position: absolute;
-                inset: 0;
-                border-radius: 50%;
-                border: 3px solid rgba(255, 255, 255, 0.08);
-            "></div>
-            <div style="
-                position: absolute;
-                inset: 0;
-                border-radius: 50%;
-                border: 3px solid transparent;
-                border-top-color: #ff3344;
-                border-right-color: #3b82f6;
-                animation: spinLoaderCircle 0.85s cubic-bezier(0.5, 0.15, 0.5, 0.85) infinite;
-            "></div>
-            <div style="
-                position: absolute;
-                inset: 14px;
-                border-radius: 50%;
-                background: radial-gradient(circle, rgba(255, 51, 68, 0.25) 0%, transparent 70%);
-            "></div>
-        </div>
+        <span class="loading-dots" role="status" aria-label="Chargement"><i></i><i></i><i></i></span>
         <div style="display: flex; flex-direction: column; align-items: center;">
             <span style="font-size: 13.5px; font-weight: 600; color: rgba(255, 255, 255, 0.85); letter-spacing: 0.02em;">Chargement</span>
         </div>
-        <style>
-            @keyframes spinLoaderCircle {
-                0% { transform: rotate(0deg); }
-                100% { transform: rotate(360deg); }
-            }
-        </style>
     </div>
 
     <!-- TOP APPLICATION BAR -->
@@ -137,7 +109,7 @@
 
             <!-- Profil Utilisateur (Compte & Notifications) -->
             <div class="user-profile-menu-container" style="position: relative;">
-                <button type="button" id="userProfileBtn" onclick="openUserProfileModal()" title="Compte & Notifications" style="width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03)); border: 1px solid rgba(255, 255, 255, 0.16); display: flex; align-items: center; justify-content: center; color: #e4e4e7; cursor: pointer; transition: var(--transition);">
+                <button type="button" id="userProfileBtn" onclick="openUserProfileModal()" title="Compte & Notifications" aria-haspopup="dialog" aria-controls="userProfileModal" aria-expanded="false" style="width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03)); border: 1px solid rgba(255, 255, 255, 0.16); display: flex; align-items: center; justify-content: center; color: #e4e4e7; cursor: pointer; transition: var(--transition);">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width: 15px; height: 15px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                 </button>
             </div>
@@ -183,6 +155,13 @@
                                 <span>Bibliothèque</span>
                             </div>
                             <span class="sidebar-counter" id="navCounterAssets">0</span>
+                        </a>
+
+                        <a href="#rendus" class="sidebar-nav-item" data-view="rendus" onclick="navigateView('rendus', event)" title="Rendus">
+                            <div class="sidebar-item-left">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m10 9 5 3-5 3z"></path></svg>
+                                <span>Rendus Vidéos</span>
+                            </div>
                         </a>
                     </nav>
                 </div>
@@ -897,11 +876,33 @@
                 </div>
             </section>
 
+            <section id="viewRendus" class="view-panel">
+                <div class="renders-page">
+                    <header class="renders-header">
+                        <div class="renders-brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4"></path><path d="M5 17v3h14v-3"></path></svg></div>
+                        <div class="renders-heading">
+                            <h1>Rendus Vidéos</h1>
+                            <p>Retrouve et prévisualise les vidéos exportées depuis MarvidFlow.</p>
+                        </div>
+                        <button class="renders-refresh" type="button" onclick="renderRendusView()" aria-label="Actualiser les rendus" title="Actualiser">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9A7 7 0 0 1 18 6.5L20 12M4 12l2 5.5A7 7 0 0 0 18.4 15"></path></svg>
+                            <span>Actualiser</span>
+                        </button>
+                    </header>
+                    <div class="renders-toolbar">
+                        <label class="renders-search" for="rendusSearchInput">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+                            <input id="rendusSearchInput" type="search" placeholder="Rechercher un rendu…" oninput="filterRendus(this.value)">
+                        </label>
+                    </div>
+                    <div class="renders-grid" id="renderedVideosGrid" aria-live="polite"><div class="renders-state">Chargement des rendus…</div></div>
+                </div>
+            </section>
+
             <section id="viewHelp" class="view-panel">
                 <div class="help-page">
                     <header class="help-page-hero">
                         <div class="help-page-hero-copy">
-                            <span class="help-eyebrow">CENTRE D’AIDE MARVIDFLOW</span>
                             <h1>Comment puis-je t’aider ?</h1>
                             <p>Retrouve ici les étapes de démarrage, les réponses aux questions fréquentes et les informations utiles sur MarvidFlow.</p>
                         </div>
@@ -923,22 +924,45 @@
                         </div>
                     </section>
 
+                    <section class="help-start-card help-video-guide">
+                        <div class="help-section-heading">
+                            <div><span class="help-eyebrow">AVANT DE LANCER</span><h2>Préparer une bonne vidéo</h2></div>
+                            <span class="help-section-caption">Quelques repères utiles</span>
+                        </div>
+                        <div class="help-guide-grid">
+                            <article class="help-step-card"><span class="help-step-number">01 · BRIEF</span><h3>Décris le résultat attendu</h3><p>Précise le sujet, le public, l’objectif et le ton. Pour une annonce, indique ce qui doit rester dans la mémoire du spectateur.</p></article>
+                            <article class="help-step-card"><span class="help-step-number">02 · FORMAT</span><h3>Choisis les bons réglages</h3><p>Vérifie le format, la durée, le style visuel et les options audio avant de lancer la préparation du projet.</p></article>
+                            <article class="help-step-card"><span class="help-step-number">03 · PLAN</span><h3>Relis le storyboard</h3><p>Contrôle les scènes, les textes, les transitions, les scripts et les ressources prévues. Ajuste le plan avant de le valider.</p></article>
+                            <article class="help-step-card"><span class="help-step-number">04 · MÉDIAS</span><h3>Prépare les ressources</h3><p>Ajoute les fichiers utiles dans la Bibliothèque ou dans l’espace concerné. Une ressource doit correspondre clairement à la scène où elle sera utilisée.</p></article>
+                        </div>
+                    </section>
+
+                    <aside class="help-security-note">
+                        <div class="help-security-note-mark" aria-hidden="true">i</div>
+                        <p><strong>À propos des clés API :</strong> ajoute-les uniquement dans Paramètres. Ne les mets pas dans un prompt, un storyboard ou un dépôt GitHub. Les quotas et éventuels frais dépendent de chaque fournisseur.</p>
+                    </aside>
+
                     <section class="help-faq-section">
-                        <div class="help-section-heading"><div><span class="help-eyebrow">QUESTIONS FRÉQUENTES</span><h2>Utiliser l’application</h2></div></div>
+                        <div class="help-section-heading"><div><span class="help-eyebrow">QUESTIONS FRÉQUENTES</span><h2>Utiliser l’application</h2></div><span class="help-section-caption">Clique sur une question pour afficher la réponse</span></div>
                         <div class="help-faq-list">
                             <details class="help-faq-item"><summary>Où ajouter mes clés API ?</summary><p>Dans <strong>Paramètres → Clés API</strong>. Les clés sont regroupées par usage : intelligence artificielle, voix off et médias visuels. Utilise le bouton de test pour vérifier les clés compatibles. Ne partage jamais tes clés et ne les ajoute pas à un dépôt public.</p></details>
-                            <details class="help-faq-item"><summary>Pourquoi une clé peut-elle échouer au test ?</summary><p>Le service peut refuser la clé, ne pas avoir le droit demandé, être temporairement indisponible ou avoir atteint son quota. Un problème de réseau ou une restriction CORS peut aussi empêcher le test. Pour Clipdrop, la vérification automatique est ignorée car elle nécessiterait d’envoyer une image.</p></details>
+                            <details class="help-faq-item"><summary>Pourquoi une clé peut-elle échouer au test ?</summary><p>Le service peut refuser la clé, ne pas avoir le droit demandé, être temporairement indisponible ou avoir atteint son quota. Un problème de réseau peut aussi empêcher le test. Clipdrop et Remove.bg sont vérifiés sans image : la requête incomplète confirme l’authentification sans lancer de détourage ni consommer de crédit.</p></details>
+                            <details class="help-faq-item"><summary>Les services d’IA sont-ils gratuits ?</summary><p>Pas nécessairement. Chaque fournisseur fixe ses propres tarifs, limites et crédits gratuits. Vérifie son tableau de bord avant d’utiliser une clé, surtout si tu lances plusieurs générations.</p></details>
                             <details class="help-faq-item"><summary>Comment créer une vidéo ?</summary><p>Ouvre <strong>Créer une vidéo</strong>, choisis une chaîne si nécessaire, complète les éléments du projet et lance la génération. Les résultats dépendent des services configurés et des médias disponibles.</p></details>
+                            <details class="help-faq-item"><summary>Dois-je fournir un script ?</summary><p>Tu peux coller ton script si tu en as un. Sinon, décris l’idée et le résultat souhaité : le projet prépare un storyboard à vérifier avant de lancer la création.</p></details>
+                            <details class="help-faq-item"><summary>Que vérifier si la création IA échoue ?</summary><p>Vérifie que la clé du service utilisé passe son test, que ton compte fournisseur a encore du quota et que ta connexion fonctionne. Consulte ensuite le message d’erreur dans le journal de création : il indique l’étape qui a échoué.</p></details>
                             <details class="help-faq-item"><summary>Comment travailler pour un client ?</summary><p>Dans <strong>Montage Clients</strong>, sélectionne un client pour accéder à son espace. Un double-clic sur son profil ouvre sa grande vue. Les onglets de l’espace client permettent de passer entre la création et ses vidéos.</p></details>
                             <details class="help-faq-item"><summary>Où trouver les vidéos rendues ?</summary><p>Les rendus terminés apparaissent dans la liste des rendus du Studio et dans le dossier de sortie du projet. Un rendu interrompu est supprimé pour éviter de laisser un fichier vidéo incomplet.</p></details>
+                            <details class="help-faq-item"><summary>Que se passe-t-il si j’arrête un rendu ?</summary><p>Le rendu en cours est interrompu et son fichier vidéo incomplet est supprimé. Il ne doit pas apparaître comme une vidéo terminée.</p></details>
                             <details class="help-faq-item"><summary>Le rendu est lent ou ne démarre pas : que vérifier ?</summary><p>Ferme les autres rendus, vérifie l’espace disque disponible et assure-toi que les médias du projet sont accessibles. Le moteur de rendu utilise les ressources de ton ordinateur ; la durée dépend notamment de la résolution, des effets et de la longueur de la vidéo.</p></details>
                             <details class="help-faq-item"><summary>À quoi sert la Bibliothèque ?</summary><p>Elle rassemble les médias globaux réutilisables dans tes projets. Tu peux filtrer par type, rechercher un fichier et choisir un dossier. Pour ajouter un média, utilise le bouton d’importation.</p></details>
                             <details class="help-faq-item"><summary>Les téléchargements de ressources sont-ils actifs ?</summary><p>Pas encore. Les cartes d’effets sonores, de skills de montage et de packs de sous-titrage présentent les catégories prévues ; leurs boutons sont désactivés tant que le catalogue n’est pas disponible.</p></details>
+                            <details class="help-faq-item"><summary>Comment installer une mise à jour ?</summary><p>Quand une version est disponible, le bouton de mise à jour en haut à droite de l’application devient actif. Clique dessus et suis les indications affichées par l’application.</p></details>
                         </div>
                     </section>
 
                     <section class="help-support-card">
-                        <div><span class="help-eyebrow">BESOIN D’UN COUP DE MAIN ?</span><h2>Contacte le support</h2><p>Écris-nous si tu as repéré un problème ou si tu as besoin d’aide.</p><span class="help-support-email">contact@marvid.com</span></div>
+                        <div><h2>Contacte le support</h2><p>Écris-nous si tu as repéré un problème ou si tu as besoin d’aide.</p><span class="help-support-email">contact@marvid.com</span></div>
                         <button type="button" class="help-contact-button" onclick="handleSendSupportEmail(event)">Écrire sur Gmail</button>
                     </section>
                 </div>
@@ -958,7 +982,10 @@
                     <span>Général & Format</span>
                 </a>
                 <a href="#sec-voice" class="sidebar-link" onclick="activateNav(this, event)">
-                    <span>Voix Off & Modèles IA</span>
+                    <span>Voix Off</span>
+                </a>
+                <a href="#sec-kombo" class="sidebar-link" onclick="activateNav(this, event)">
+                    <span>Kombo IA</span>
                 </a>
                 <a href="#sec-api" class="sidebar-link" onclick="activateNav(this, event)">
                     <span>Clés API</span>
@@ -1149,20 +1176,23 @@
                         </div>
                     </div>
 
+                </div>
+            </section>
+
+            <!-- 3. KOMBO IA -->
+            <section class="card" id="sec-kombo">
+                <div class="card-header">
+                    <div class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07"></path></svg>
+                        <span>Kombo IA</span>
+                    </div>
+                    <span class="card-badge">Fournisseurs IA</span>
+                </div>
+                <div class="form-grid">
                     <!-- ============================================================= -->
                     <!-- KOMBO IA                                                      -->
                     <!-- ============================================================= -->
-                    <div class="form-row" style="grid-column: 1 / -1; margin-top: 10px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.1);">
-
-                        <!-- HEADER KOMBO -->
-                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 6px;">
-                            <label class="form-label" style="margin-bottom: 0;">
-                                <span style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:700; color:#ffffff;">
-                                    <svg class="icon" style="width:16px; height:16px; color:#ffffff;" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                                    <span>Kombo IA</span>
-                                </span>
-                            </label>
-                        </div>
+                    <div class="form-row" style="grid-column: 1 / -1;">
 
                         <!-- CONSTRUCTEUR DE KOMBO IA (ORDRE DE PRIORITÉ) -->
                         <div class="kombo-container">
@@ -1192,7 +1222,7 @@
                 </div>
             </section>
 
-            <!-- 3. CLÉS API GÉNÉRALES & MÉDIAS -->
+            <!-- 4. CLÉS API GÉNÉRALES & MÉDIAS -->
             <section class="card" id="sec-api">
                 <div class="card-header">
                     <div class="card-title">
@@ -1205,7 +1235,6 @@
                 <div class="form-grid">
 
                     <div class="api-category-heading">
-                        <span class="api-category-index">01</span>
                         <div><h3>Intelligence artificielle</h3><p>Clés utilisées par les modèles d’IA pour générer et traiter le contenu.</p></div>
                     </div>
 
@@ -1221,6 +1250,21 @@
                                 <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                             </button>
                         </div>
+                    </div>
+
+                    <!-- TAVILY WEB SEARCH -->
+                    <div class="form-row">
+                        <label class="form-label">
+                            <span>Tavily · Recherche web pour les vidéos</span>
+                            <a href="https://app.tavily.com/home" target="_blank" rel="noreferrer">Créer une clé ↗</a>
+                        </label>
+                        <div class="input-password-wrapper">
+                            <input class="form-input" type="password" id="apiKeyTavily" placeholder="tvly-...">
+                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('apiKeyTavily', this)" title="Afficher / Masquer">
+                                <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                            </button>
+                        </div>
+                        <small style="color:var(--text-muted);">Offre gratuite annoncée : 1 000 crédits par mois, sans carte bancaire. Le test envoie une recherche réelle.</small>
                     </div>
 
                     <!-- GROQ CLOUD AI (INFÉRENCE ULTRA-RAPIDE) -->
@@ -1252,7 +1296,46 @@
                     </div>
 
                     <div class="api-category-heading">
-                        <span class="api-category-index">02</span>
+                        <div><h3>AgentRouter</h3><p>Modèles disponibles sur ton compte, chargés depuis le catalogue AgentRouter.</p></div>
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label">
+                            <span>Clé API AgentRouter</span>
+                            <a href="https://agentrouter.org/console/token" target="_blank" rel="noreferrer">Créer une clé ↗</a>
+                        </label>
+                        <div class="input-password-wrapper">
+                            <input class="form-input" type="password" id="apiKeyAgentrouter" placeholder="Clé API AgentRouter">
+                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('apiKeyAgentrouter', this)" title="Afficher / Masquer">
+                                <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                            </button>
+                        </div>
+                        <div class="agentrouter-load-row">
+                            <button type="button" class="btn-secondary agentrouter-load-button" id="btnLoadAgentrouterModels" onclick="loadAgentRouterModels(true)">Charger les modèles</button>
+                            <span id="agentrouterModelsStatus" class="agentrouter-models-status" role="status" aria-live="polite"></span>
+                        </div>
+                    </div>
+
+                    <div class="api-category-heading">
+                        <div><h3>Cloudflare Workers AI</h3><p>Utilise un modèle Cloudflare comme fournisseur IA de secours.</p></div>
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label"><span>Account ID Cloudflare</span><a href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer">Tableau de bord ↗</a></label>
+                        <div class="input-password-wrapper">
+                            <input class="form-input" type="password" id="cloudflareAccountId" placeholder="ID du compte Cloudflare" autocomplete="off">
+                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('cloudflareAccountId', this)" title="Afficher / Masquer l’Account ID Cloudflare" aria-label="Afficher ou masquer l’Account ID Cloudflare">
+                                <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label"><span>API Token Cloudflare</span><a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noreferrer">Créer un token ↗</a></label>
+                        <div class="input-password-wrapper">
+                            <input class="form-input" type="password" id="cloudflareApiToken" placeholder="Token avec accès Workers AI">
+                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('cloudflareApiToken', this)" title="Afficher / Masquer"><svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+                        </div>
+                    </div>
+
+                    <div class="api-category-heading">
                         <div><h3>Voix off et audio</h3><p>Services de génération vocale et de traitement audio.</p></div>
                     </div>
 
@@ -1272,7 +1355,6 @@
                     </div>
 
                     <div class="api-category-heading">
-                        <span class="api-category-index">03</span>
                         <div><h3>Images, vidéos et 3D</h3><p>Bibliothèques de médias, logos, détourage et modèles 3D.</p></div>
                     </div>
 
@@ -1331,6 +1413,7 @@
                                 <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                             </button>
                         </div>
+                        <small style="color:var(--text-muted);">Le test valide la clé sans envoyer d’image et sans consommer de crédit.</small>
                     </div>
 
                     <!-- SKETCHFAB API TOKEN (MODÈLES 3D RÉALISTES) -->
@@ -2376,6 +2459,57 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
     
             </section>
 
+            <section id="viewStoryboard" class="view-panel">
+                <div class="storyboard-page-head">
+                    <div class="storyboard-topbar">
+                        <button type="button" class="storyboard-back" onclick="switchView('create_video')">← Retour aux réglages</button>
+                        <span class="storyboard-eyebrow">Feuille de route · Avant la production</span>
+                    </div>
+                    <div class="storyboard-title-row">
+                        <div>
+                            <h1 id="roadmapProjectTitle">Storyboard de production</h1>
+                            <p id="roadmapProjectConcept">Vérifiez les scènes, les ressources et les choix de production avant le lancement.</p>
+                        </div>
+                        <div class="storyboard-actions">
+                            <button type="button" class="storyboard-action-button" onclick="copyRoadmapContent()">Copier la feuille de route</button>
+                            <button type="button" class="storyboard-action-button" onclick="saveCurrentRoadmapChanges()">Enregistrer</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="storyboard-meta-grid">
+                    <article class="storyboard-meta-card"><span>Format</span><strong id="roadmapMetaFormat">—</strong></article>
+                    <article class="storyboard-meta-card"><span>Durée estimée</span><strong id="roadmapMetaDuration">—</strong></article>
+                    <article class="storyboard-meta-card"><span>Style</span><strong id="roadmapMetaStyle">—</strong></article>
+                    <article class="storyboard-meta-card"><span>Fond</span><strong id="roadmapMetaBackground">—</strong></article>
+                </div>
+
+                <div class="storyboard-content-grid">
+                    <div class="storyboard-main-column">
+                        <section class="storyboard-section storyboard-scenes-section">
+                            <div class="storyboard-section-heading"><div><span class="storyboard-eyebrow">Découpage</span><h2>Déroulé des scènes</h2></div><span class="storyboard-count">Plan de production</span></div>
+                            <div id="roadmapScenes" class="storyboard-scenes"></div>
+                        </section>
+                        <section class="storyboard-section storyboard-document-section">
+                            <div class="storyboard-section-heading"><div><span class="storyboard-eyebrow">Édition</span><h2>Feuille de route complète</h2></div><button type="button" id="toggleRoadmapDocument" class="storyboard-action-button" onclick="toggleRoadmapDocument()">Afficher le document</button></div>
+                            <p id="roadmapDocumentHint" class="storyboard-muted">Tu peux modifier le document complet avant de lancer la production.</p>
+                            <textarea id="roadmapEditorTextarea" class="storyboard-editor" hidden></textarea>
+                            <div id="roadmapStatusIndicator" class="storyboard-status" role="status"></div>
+                        </section>
+                    </div>
+                    <aside class="storyboard-side-column">
+                        <section class="storyboard-section storyboard-inspector">
+                            <div class="storyboard-inspector-group"><span class="storyboard-eyebrow">Ressources</span><h2>Assets prévus</h2><div id="roadmapAssets" class="storyboard-detail-text">—</div></div>
+                            <div class="storyboard-inspector-group"><span class="storyboard-eyebrow">Son</span><h2>Production audio</h2><div class="storyboard-detail-row"><strong>Configuration</strong><span id="roadmapAudioSetup">—</span></div><div class="storyboard-detail-row"><strong>Voix off</strong><span id="roadmapVoice">—</span></div><div class="storyboard-detail-row"><strong>Sous-titres</strong><span id="roadmapSubtitles">—</span></div><div class="storyboard-detail-row"><strong>Musique</strong><span id="roadmapMusic">—</span></div></div>
+                            <div class="storyboard-inspector-group"><span class="storyboard-eyebrow">Réglages</span><h2>Personnalisation</h2><div id="roadmapPersonalization" class="storyboard-detail-text">—</div></div>
+                        </section>
+                    </aside>
+                </div>
+                <div class="storyboard-footer">
+                    <button type="button" id="btnConfirmAndLaunchProduction" class="btn-generate" onclick="confirmRoadmapAndLaunchProduction()"><span>Valider et créer la vidéo</span></button>
+                </div>
+            </section>
+
 </main>
     </div>
 
@@ -2911,15 +3045,15 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
     </div>
 
     <!-- 9f. MODAL COMPTE UTILISATEUR & NOTIFICATIONS -->
-    <div class="modal-overlay" id="userProfileModal" onclick="handleModalOutsideClick(event, 'userProfileModal')">
-        <div class="modal-dialog" style="max-width: 440px; max-height: 85vh; background: #0a0a0c; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 14px; box-shadow: 0 25px 80px rgba(0,0,0,0.95); display: flex; flex-direction: column; overflow: hidden; margin: auto;">
+    <div class="modal-overlay user-profile-popover-overlay" id="userProfileModal" aria-hidden="true" onclick="handleModalOutsideClick(event, 'userProfileModal')">
+        <div class="modal-dialog user-profile-popover" role="dialog" aria-modal="false" aria-labelledby="userProfileModalTitle" style="max-width: 440px; max-height: 85vh; background: #0a0a0c; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 14px; box-shadow: 0 25px 80px rgba(0,0,0,0.95); display: flex; flex-direction: column; overflow: hidden;">
             <div class="modal-header" style="padding: 16px 20px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); display: flex; align-items: center; justify-content: space-between; background: #000000; flex-shrink: 0;">
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <div style="width: 34px; height: 34px; border-radius: 50%; background: #ffffff; color: #000000; display: flex; align-items: center; justify-content: center;">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                     </div>
                     <div>
-                        <h3 style="font-size: 15px; font-weight: 700; color: #ffffff; margin: 0;">Compte & Notifications</h3>
+                        <h3 id="userProfileModalTitle" style="font-size: 15px; font-weight: 700; color: #ffffff; margin: 0;">Compte & Notifications</h3>
                         <div style="font-size: 11px; color: #a1a1aa; margin-top: 1px;">MarvidFlow • Session locale</div>
                     </div>
                 </div>
@@ -3253,59 +3387,6 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
             <div class="modal-footer" style="padding: 14px 22px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.3);">
                 <button type="button" class="btn-modal-cancel" onclick="closeChannelSettingsModal()">Annuler</button>
                 <button type="button" class="btn-modal-submit" onclick="saveChannelSettingsModal()">Enregistrer les modifications</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- GRAND MODAL FEUILLE DE ROUTE DE PRODUCTION IA (RÈGLE FEUILLE DE ROUTE UNIQUE DANS 09_Pages) -->
-    <div class="script-modal-overlay" id="roadmapModalOverlay" onclick="handleRoadmapOverlayClick(event)">
-        <div class="script-modal-dialog roadmap-modal-dialog" style="max-width: 980px; width: 92vw; max-height: 88vh;">
-            <div class="script-modal-header">
-                <div style="display: flex; align-items: center; gap: 14px;">
-                    <div class="roadmap-modal-icon">
-                        <svg class="icon" viewBox="0 0 24 24" style="width: 20px; height: 20px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-                    </div>
-                    <div>
-                        <h2 class="script-modal-title" style="font-size: 17px;">Valider le storyboard</h2>
-                        <p class="script-modal-subtitle">Relisez et ajustez le découpage, les prompts d'images et les B-rolls avant de lancer la production.</p>
-                    </div>
-                </div>
-                <button type="button" class="script-modal-close" onclick="closeRoadmapModal()">✕</button>
-            </div>
-
-            <div class="roadmap-modal-meta">
-                <div class="roadmap-modal-meta-left">
-                    <span class="roadmap-file-chip">
-                        <svg class="icon" viewBox="0 0 24 24" style="width: 12px; height: 12px;"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>
-                        <span>09_Pages/feuille_de_route.md</span>
-                    </span>
-                    <span class="roadmap-generator-chip">⚡ Généré par Kombo IA</span>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <button type="button" class="roadmap-tool-btn" onclick="copyRoadmapContent()">
-                        <span>Copier</span>
-                    </button>
-                    <button type="button" class="roadmap-tool-btn" onclick="saveCurrentRoadmapChanges()">
-                        <span>Enregistrer les modifications</span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="roadmap-modal-body">
-                <textarea id="roadmapEditorTextarea" class="roadmap-editor"></textarea>
-                <div class="roadmap-editor-footer">
-                    <span>Astuce : modifiez les textes, les prompts d'illustration ou les timecodes directement ci-dessus.</span>
-                    <span id="roadmapStatusIndicator" class="roadmap-status"></span>
-                </div>
-            </div>
-
-            <div class="script-modal-footer">
-                <button type="button" class="btn-script-modal btn-secondary" onclick="closeRoadmapModal()">
-                    Fermer sans lancer
-                </button>
-                <button type="button" id="btnConfirmAndLaunchProduction" class="btn-script-modal btn-roadmap-confirm" onclick="confirmRoadmapAndLaunchProduction()">
-                    <span>Valider et lancer la production</span>
-                </button>
             </div>
         </div>
     </div>

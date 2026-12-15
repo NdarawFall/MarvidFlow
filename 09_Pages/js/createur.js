@@ -167,7 +167,7 @@ const STORAGE_KEY_CHANNELS = 'vibeeditor_channels_data';
                             
                             <div class="channel-header">
                                 <div class="channel-avatar" style="background: #141414; border: 1px solid rgba(255, 255, 255, 0.15);">
-                                    ${isProcessing ? `<svg class="icon spinner" style="width:20px; height:20px; color:#f59e0b;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-dasharray="32" stroke-linecap="round"></circle></svg>` : `<svg class="icon" style="width:20px; height:20px; color:#ffffff;" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`}
+                                    ${isProcessing ? `<span class="loading-dots" role="status" aria-label="Création en cours"><i></i><i></i><i></i></span>` : `<svg class="icon" style="width:20px; height:20px; color:#ffffff;" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`}
                                 </div>
                                 <div class="channel-title-wrap">
                                     <div class="channel-name">${escapeHtml(cleanName)}</div>

@@ -877,10 +877,12 @@
             color: #ffffff;
             border: 1px solid rgba(255, 255, 255, 0.15);
         }
-        .tag-video, .tag-sub, .tag-voice, .tag-music, .tag-sfx {
-            background: rgba(255, 255, 255, 0.1);
-            color: #ffffff;
-        }
+        .tag-video { background: rgba(34, 197, 94, .16); color: #86efac; border-color: rgba(34,197,94,.35); }
+        .tag-title { background: rgba(59, 130, 246, .16); color: #93c5fd; border-color: rgba(59,130,246,.35); }
+        .tag-sub { background: rgba(14, 165, 233, .16); color: #7dd3fc; border-color: rgba(14,165,233,.35); }
+        .tag-voice { background: rgba(249, 115, 22, .16); color: #fdba74; border-color: rgba(249,115,22,.35); }
+        .tag-music { background: rgba(168, 85, 247, .16); color: #d8b4fe; border-color: rgba(168,85,247,.35); }
+        .tag-sfx { background: rgba(236, 72, 153, .16); color: #f9a8d4; border-color: rgba(236,72,153,.35); }
 
         .scrubber-track-wrapper.multi-track {
             flex: 1;
@@ -920,11 +922,12 @@
             pointer-events: none;
         }
 
-        .clip-video, .clip-sub, .clip-voice, .clip-music, .clip-sfx {
-            background: rgba(255, 255, 255, 0.08);
-            color: #ffffff;
-            border: 1px solid rgba(255, 255, 255, 0.18);
-        }
+        .clip-video { background: rgba(34,197,94,.25); color: #bbf7d0; border-color: rgba(34,197,94,.48); }
+        .clip-title-track { background: rgba(59,130,246,.25); color: #bfdbfe; border-color: rgba(59,130,246,.48); }
+        .clip-sub { background: rgba(14,165,233,.23); color: #bae6fd; border-color: rgba(14,165,233,.45); }
+        .clip-voice { background: rgba(249,115,22,.24); color: #fed7aa; border-color: rgba(249,115,22,.48); }
+        .clip-music { background: rgba(168,85,247,.24); color: #e9d5ff; border-color: rgba(168,85,247,.48); }
+        .clip-sfx { background: rgba(236,72,153,.24); color: #fbcfe8; border-color: rgba(236,72,153,.48); }
 
         .audio-wave-svg {
             position: absolute;

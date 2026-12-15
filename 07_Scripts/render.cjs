@@ -114,7 +114,9 @@ async function main() {
     const chrome = spawn(CHROME_PATH, [
         '--headless=new',
         '--remote-debugging-port=0',
-        '--disable-gpu',
+        '--enable-webgl',
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
         '--no-first-run',
         '--hide-scrollbars',
         '--window-size=1920,1080',

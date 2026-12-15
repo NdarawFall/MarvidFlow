@@ -28,6 +28,16 @@ Ce document rassemble les règles d'intégration technique entre les composition
    };
    ```
 
+### D. Isolation des compositions et protection des fonctions existantes
+
+Une génération produit une composition vidéo ; elle ne doit pas modifier le fonctionnement partagé de l'application.
+
+1. **Périmètre normal d'une génération** : créer ou mettre à jour le fichier vidéo concerné et ses assets validés. Ne pas modifier les pages du Studio, ses contrôles, ses pistes, le serveur, les routes ou les dépendances pour adapter une seule vidéo.
+2. **Contrat de lecture** : le Studio conserve la maîtrise de la durée, du temps courant, de la lecture, de la pause, du scrubbing et du bouclage. La composition expose `window.__timeline` et rend une image déterministe pour le temps demandé ; elle ne lance pas une seconde horloge.
+3. **Pas de double pilotage ni de double rendu** : pendant la lecture, ne pas combiner le `play()` autonome d'une timeline GSAP avec des seeks continus du Studio. Pour chaque frame, choisir un seul chemin cohérent entre `renderAt(t)` et `tl.seek(t)` ; ne pas appeler les deux si le callback de la timeline effectue déjà le rendu.
+4. **Correction d'un défaut commun** : une modification du Studio est permise uniquement après avoir établi que le problème vient du lecteur partagé et non de la vidéo. La correction doit préserver les vidéos existantes, sans supprimer ni renommer leurs API, sélecteurs, pistes ou comportements établis.
+5. **Validation de non-régression** : prévisualiser une composition existante et la composition modifiée ; contrôler lecture fluide, pause, scrubbing dans les deux sens, reprise, audio et affichage de la timeline. Signaler toute vérification impossible au lieu d'annoncer une validation non effectuée.
+
 ---
 
 ## 2. Contrat d'Intégration Vidéo HTML5 & B-Roll dans le Studio

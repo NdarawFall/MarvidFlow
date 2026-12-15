@@ -89,8 +89,10 @@
                 'reseaux': 'Mes Réseaux',
                 'clients': 'Montage Clients',
                 'assets': 'Bibliothèque',
+                'rendus': 'Rendus Vidéos',
                 'help': 'Centre d’aide',
                 'create_video': 'Créer une vidéo',
+                'storyboard': 'Feuille de route',
                 'settings': 'Paramètres'
             };
             document.getElementById('activeViewTitle').textContent = viewTitles[viewName] || 'Tableau de bord';
@@ -126,12 +128,14 @@
                 if (viewName === 'settings') { if (typeof renderKomboListUI === 'function') renderKomboListUI(); if (typeof handleSettingsScroll === 'function') setTimeout(handleSettingsScroll, 60); }
                 if (viewName === 'clients') renderClientsView();
                 if (viewName === 'assets') renderAssetsView();
+                if (viewName === 'rendus') renderRendusView();
             }
         }
 
         window.addEventListener('hashchange', () => {
             const h = (window.location.hash || '#dashboard').replace('#', '');
             if (h && h !== currentView) switchView(h);
+            if (h === 'storyboard' && !window._currentPendingVideoPayload) loadSavedRoadmapView();
         });
 
         // --- 4. CHARGEMENT DES DONNÉES DISQUE & SERVEUR (SYNCHRONE 0MS + BACKGROUND SYNC) ---
@@ -360,6 +364,7 @@
             updateSidebarCounters();
             const initialHash = window.location.hash ? window.location.hash.replace('#', '') : 'dashboard';
             switchView(initialHash);
+            if (initialHash === 'storyboard' && !window._currentPendingVideoPayload) loadSavedRoadmapView();
 
             // 3. Préchargement complet des données serveur avant d'afficher l'interface
             try {
@@ -2317,6 +2322,68 @@
             grid.innerHTML = cardsHtml + loadMoreHtml;
         }
 
+        let renderedVideosCache = [];
+        let renderedVideosQuery = '';
+
+        async function renderRendusView() {
+            const grid = document.getElementById('renderedVideosGrid');
+            if (!grid) return;
+            grid.innerHTML = '<div class="renders-state">Chargement des rendus…</div>';
+            try {
+                const response = await fetch('/api/files?t=' + Date.now(), { cache: 'no-store' });
+                if (!response.ok) throw new Error('Le serveur a répondu avec le statut ' + response.status);
+                const data = await response.json();
+                renderedVideosCache = Array.isArray(data.rendus) ? data.rendus : [];
+                renderRendusList();
+            } catch (error) {
+                grid.innerHTML = '<div class="renders-state renders-error">Impossible de charger les rendus. Vérifie que le serveur local est démarré, puis actualise la page.</div>';
+                console.error('Chargement des rendus impossible :', error);
+            }
+        }
+
+        function filterRendus(query) {
+            renderedVideosQuery = (query || '').trim().toLocaleLowerCase();
+            renderRendusList();
+        }
+
+        async function openRenderedVideoLocation(name) {
+            try {
+                const response = await fetch('/api/reveal-render', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || 'Ouverture impossible');
+            } catch (error) {
+                showToast(error.message || 'Impossible d’ouvrir l’emplacement du rendu', '❌');
+            }
+        }
+
+        function renderRendusList() {
+            const grid = document.getElementById('renderedVideosGrid');
+            if (!grid) return;
+            const filtered = renderedVideosCache.filter(item => (item.name || '').toLocaleLowerCase().includes(renderedVideosQuery));
+            if (!filtered.length) {
+                grid.innerHTML = `<div class="renders-state">${renderedVideosQuery ? 'Aucun rendu ne correspond à cette recherche.' : 'Aucune vidéo rendue pour le moment. Les exports terminés apparaîtront ici.'}</div>`;
+                return;
+            }
+            grid.innerHTML = filtered.map(item => {
+                const name = String(item.name || 'Vidéo sans nom');
+                const safeName = escapeHtml(name);
+                const videoUrl = '/08_Rendus/' + encodeURIComponent(name);
+                return `<article class="render-video-card">
+                    <video class="render-video-preview" controls preload="metadata" src="${videoUrl}" aria-label="Aperçu de ${safeName}"></video>
+                    <div class="render-video-info"><h2 title="${safeName}">${safeName}</h2><p>${escapeHtml(item.date || '')}${item.size ? ' · ' + escapeHtml(item.size) : ''}</p>
+                        <div class="render-video-actions"><a class="render-download" href="${videoUrl}" download="${safeName}">Télécharger</a>
+                        <button class="render-reveal" type="button" onclick="openRenderedVideoLocation(${escapeHtml(JSON.stringify(name)).replace(/</g, '\\u003c')})" aria-label="Ouvrir l’emplacement de ${safeName}" title="Ouvrir l’emplacement du fichier">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H10l2 2h7.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"></path><path d="M12 11v5m0 0 2-2m-2 2-2-2"></path></svg>
+                        </button></div>
+                    </div>
+                </article>`;
+            }).join('');
+        }
+
         function filterAssetType(type, btn) {
             assetCurrentDisplayCount = assetPageSize;
             assetCategoryFilter = type;
@@ -3510,6 +3577,10 @@
         // =====================================================================
         function handleModalOutsideClick(event, modalId) {
             if (event.target.id === modalId) {
+                if (modalId === 'userProfileModal') {
+                    closeUserProfileModal();
+                    return;
+                }
                 document.getElementById(modalId).classList.remove('open');
                 if (modalId === 'assetAudioModal') closeAssetAudioModal();
                 if (modalId === 'videoPlayerModalOverlay') closeGrandVideoPlayer();
@@ -3561,6 +3632,7 @@
                     updateFullscreenIcons(false);
                     return;
                 }
+                closeUserProfileModal();
                 document.querySelectorAll('.modal-overlay, .script-modal-overlay').forEach(m => m.classList.remove('open'));
                 closeAssetAudioModal();
                 closeGrandVideoPlayer();
@@ -3617,6 +3689,7 @@
         function openUserProfileModal() {
             const modal = document.getElementById('userProfileModal');
             if (!modal) return;
+            const trigger = document.getElementById('userProfileBtn');
             const listEl = document.getElementById('userNotificationsList');
             const countEl = document.getElementById('userNotificationsCount');
             const notifications = [];
@@ -3644,11 +3717,18 @@
                 }
             }
             modal.classList.add('open');
+            modal.setAttribute('aria-hidden', 'false');
+            if (trigger) trigger.setAttribute('aria-expanded', 'true');
         }
 
         function closeUserProfileModal() {
             const modal = document.getElementById('userProfileModal');
-            if (modal) modal.classList.remove('open');
+            const trigger = document.getElementById('userProfileBtn');
+            if (modal) {
+                modal.classList.remove('open');
+                modal.setAttribute('aria-hidden', 'true');
+            }
+            if (trigger) trigger.setAttribute('aria-expanded', 'false');
         }
 
         // --- CENTRE D'AIDE ET SUPPORT DIRECT ---
@@ -6035,7 +6115,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             btn.disabled = true;
             btn.setAttribute('aria-busy', 'true');
             btn.setAttribute('aria-label', 'Préparation du storyboard en cours');
-            btn.innerHTML = `<svg class="btn-generate-spinner" viewBox="0 0 24 24" role="img" aria-label="Chargement"><circle cx="12" cy="12" r="9" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-dasharray="42 16"></circle></svg>`;
+            btn.innerHTML = `<span class="btn-generate-spinner" role="status" aria-label="Chargement"><i></i><i></i><i></i></span>`;
 
             const btnRoadmap = document.getElementById('btnRoadmapTrigger');
             const btnRoadmapText = document.getElementById('btnRoadmapText');
@@ -6049,7 +6129,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             }
 
             const useTemplate = (currentSelectedStyle !== 'none');
-            const channelId = currentChannelId;
+            const channelId = (currentCreationChannel && currentCreationChannel.id) || currentChannelId || null;
             const subfolder = currentChannelId;
 
             // Nom automatique court, percutant et propre (2 à 3 mots-clés du sujet)
@@ -6259,53 +6339,120 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         };
 
         // =========================================================================
-        // GESTION DU GRAND MODAL FEUILLE DE ROUTE (ROADMAP PRODUCTION)
+        // Vue intégrée de la feuille de route dans le shell principal.
         // =========================================================================
 
-        async function openRoadmapModal(preloadContent) {
-            const overlay = document.getElementById('roadmapModalOverlay');
-            const textarea = document.getElementById('roadmapEditorTextarea');
-            const statusEl = document.getElementById('roadmapStatusIndicator');
-
-            if (statusEl) statusEl.textContent = '';
-
-            if (preloadContent && textarea) {
-                textarea.value = preloadContent;
-            } else if (textarea && (!textarea.value || textarea.value.trim().length === 0)) {
-                try {
-                    const resp = await fetch('/api/get-roadmap');
-                    const data = await resp.json();
-                    if (data && data.content) {
-                        textarea.value = data.content;
-                    }
-                } catch (e) {
-                    console.error('Erreur lecture feuille de route:', e);
+        async function openRoadmapPage(preloadContent) {
+            const pendingPayload = window._currentPendingVideoPayload;
+            if (!pendingPayload) {
+                showAppNotice('Les réglages de cette création sont introuvables. Relance la préparation du storyboard.', 'Storyboard indisponible', 'warning');
+                return;
+            }
+            localStorage.setItem('vibeeditor_storyboard_payload', JSON.stringify(pendingPayload));
+            try {
+                let content = preloadContent || '';
+                if (!content) {
+                    const response = await fetch('/api/get-roadmap', { cache: 'no-store' });
+                    const data = await response.json();
+                    if (!response.ok || data.error) throw new Error(data.error || 'Lecture de la feuille de route impossible.');
+                    content = data.content || '';
                 }
-            }
-
-            if (overlay) {
-                overlay.classList.add('open');
-                overlay.style.display = 'flex';
-                overlay.style.opacity = '1';
-                overlay.style.pointerEvents = 'auto';
-                document.body.style.overflow = 'hidden';
+                const editor = document.getElementById('roadmapEditorTextarea');
+                if (editor) editor.value = content;
+                renderRoadmapView(content, pendingPayload);
+                switchView('storyboard');
+            } catch (err) {
+                showAppNotice('Impossible d’ouvrir la feuille de route : ' + err.message, 'Storyboard indisponible', 'error');
             }
         }
 
-        function closeRoadmapModal() {
-            const overlay = document.getElementById('roadmapModalOverlay');
-            if (overlay) {
-                overlay.classList.remove('open');
-                overlay.style.display = 'none';
-                overlay.style.opacity = '0';
-                overlay.style.pointerEvents = 'none';
-                document.body.style.overflow = '';
+        function renderRoadmapView(content, payload) {
+            const clean = value => String(value || '').replaceAll('**', '').replaceAll('*', '').replaceAll(String.fromCharCode(96), '').trim();
+            const lines = String(content || '').split(/\r?\n/);
+            const field = label => {
+                const row = lines.find(line => line.includes('**' + label + '**'));
+                return row ? clean(row.slice(row.indexOf(':') + 1)) : '';
+            };
+            const put = (id, value, fallback) => {
+                const node = document.getElementById(id);
+                if (node) node.textContent = value || fallback || '—';
+            };
+            put('roadmapProjectTitle', field('Titre du Projet'), 'Storyboard de production');
+            put('roadmapProjectConcept', field('Concept & Vision'), 'Vérifiez les scènes, les ressources et les choix de production avant le lancement.');
+            put('roadmapMetaFormat', field('Format & Ratio'), payload.format);
+            put('roadmapMetaDuration', field('Durée Totale Estimée'), payload.duration ? payload.duration + ' s' : '—');
+            put('roadmapMetaStyle', field('Style / Template') || payload.style || payload.template, '—');
+            put('roadmapMetaBackground', field('Arrière-plan & Fond Vidéo'), 'Selon la configuration');
+            put('roadmapAudioSetup', field('Configuration Audio') || payload.audioSetup, '—');
+            put('roadmapVoice', field('Voix Off'), payload.audioSetup === 'none' || payload.audioSetup === 'music_only' ? 'Désactivée' : 'Selon les réglages');
+            put('roadmapSubtitles', field('Sous-titres'), payload.subtitles ? 'Activés' : 'Désactivés');
+            put('roadmapMusic', field('Musique'), 'Voir le document complet');
+            put('roadmapPersonalization', [
+                payload.channelBrandKit && payload.channelBrandKit.name ? 'Chaîne : ' + payload.channelBrandKit.name : (payload.channelId ? 'Chaîne : ' + payload.channelId : ''),
+                payload.style || payload.template ? 'Style : ' + (payload.style || payload.template) : '',
+                payload.backgroundType ? 'Fond : ' + payload.backgroundType : '',
+                payload.format ? 'Format : ' + payload.format : ''
+            ].filter(Boolean).join(' · '), 'Réglages du formulaire conservés pour cette création.');
+
+            const startAssets = content.indexOf('## 🖼️ 4.');
+            const endAssets = content.indexOf('## 🧰 5.', startAssets);
+            put('roadmapAssets', startAssets >= 0 ? clean(content.slice(startAssets, endAssets < 0 ? undefined : endAssets)) : '', 'Aucun inventaire d’assets présent dans la feuille de route.');
+
+            const list = document.getElementById('roadmapScenes');
+            if (!list) return;
+            list.replaceChildren();
+            const tableStart = lines.findIndex(line => line.startsWith('| N° |'));
+            if (tableStart < 0) {
+                const empty = document.createElement('p');
+                empty.className = 'storyboard-empty';
+                empty.textContent = 'Le tableau des scènes est absent. Affichez le document complet pour consulter ou corriger la feuille de route.';
+                list.appendChild(empty);
+                return;
+            }
+            for (let i = tableStart + 2; i < lines.length && lines[i].startsWith('|'); i++) {
+                const cells = lines[i].split('|').slice(1, -1).map(clean);
+                if (cells.length < 6) continue;
+                const card = document.createElement('article');
+                card.className = 'storyboard-scene-card';
+                const meta = document.createElement('div');
+                meta.className = 'storyboard-scene-meta';
+                meta.textContent = 'Scène ' + cells[0] + ' · ' + cells[1] + ' · ' + cells[2];
+                const heading = document.createElement('h3');
+                heading.textContent = cells[3];
+                const description = document.createElement('p');
+                description.textContent = cells[4];
+                const motion = document.createElement('p');
+                motion.className = 'storyboard-scene-motion';
+                motion.textContent = 'Animation : ' + cells[5];
+                card.append(meta, heading, description, motion);
+                list.appendChild(card);
             }
         }
 
-        function handleRoadmapOverlayClick(e) {
-            if (e.target && e.target.id === 'roadmapModalOverlay') {
-                closeRoadmapModal();
+        function toggleRoadmapDocument() {
+            const editor = document.getElementById('roadmapEditorTextarea');
+            const button = document.getElementById('toggleRoadmapDocument');
+            const hint = document.getElementById('roadmapDocumentHint');
+            if (!editor) return;
+            editor.hidden = !editor.hidden;
+            if (hint) hint.hidden = !editor.hidden;
+            if (button) button.textContent = editor.hidden ? 'Afficher le document' : 'Masquer le document';
+        }
+
+        async function loadSavedRoadmapView() {
+            try {
+                const payload = JSON.parse(localStorage.getItem('vibeeditor_storyboard_payload') || 'null');
+                if (!payload) throw new Error('Configuration de storyboard introuvable. Retournez au formulaire de création.');
+                window._currentPendingVideoPayload = payload;
+                const response = await fetch('/api/get-roadmap', { cache: 'no-store' });
+                const data = await response.json();
+                if (!response.ok || data.error) throw new Error(data.error || 'Lecture de la feuille de route impossible.');
+                const editor = document.getElementById('roadmapEditorTextarea');
+                if (editor) editor.value = data.content || '';
+                renderRoadmapView(data.content || '', payload);
+            } catch (err) {
+                showAppNotice(err.message, 'Storyboard indisponible', 'error');
+                switchView('create_video');
             }
         }
 
@@ -6371,21 +6518,28 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
             try {
                 const roadmapContent = textarea ? textarea.value : '';
+                if (!roadmapContent.trim()) {
+                    throw new Error('La feuille de route est vide. Rouvre le storyboard avant de lancer la vidéo.');
+                }
                 payload.roadmapContent = roadmapContent;
+                payload.storyboardValidated = true;
+                payload.storyboardValidatedAt = new Date().toISOString();
 
-                // RÈGLE FORMELLE : Valider puis VIDER le fichier unique feuille_de_route.md
-                await fetch('/api/validate-roadmap', {
+                // Le serveur ne vide la feuille que si toutes ses scènes sont lisibles.
+                const validationResponse = await fetch('/api/validate-roadmap', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ content: roadmapContent })
                 });
+                const validationResult = await validationResponse.json().catch(() => ({}));
+                if (!validationResponse.ok || !validationResult.success || validationResult.sceneCount < 1) {
+                    throw new Error(validationResult.error || 'Le serveur n’a pas confirmé la validation des scènes. Le storyboard est conservé.');
+                }
 
                 // Sauvegarder dans localStorage pour la page de process
                 localStorage.setItem('vibeeditor_pending_creation', JSON.stringify(payload));
 
                 // Fermer le modal
-                closeRoadmapModal();
-
                 // Redirection vers video_processus.html
                 const targetUrl = payload.channelId 
                     ? `video_processus.html?channel=${encodeURIComponent(payload.channelId)}` 
@@ -6403,9 +6557,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         }
 
         // Liaison globale impérative pour les handlers HTML et écouteurs directs
-        window.openRoadmapModal = openRoadmapModal;
-        window.closeRoadmapModal = closeRoadmapModal;
-        window.handleRoadmapOverlayClick = handleRoadmapOverlayClick;
+        window.openRoadmapPage = openRoadmapPage;
         window.saveCurrentRoadmapChanges = saveCurrentRoadmapChanges;
         window.copyRoadmapContent = copyRoadmapContent;
         window.confirmRoadmapAndLaunchProduction = confirmRoadmapAndLaunchProduction;
@@ -6416,7 +6568,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             btnRoadmapEl.addEventListener('click', (e) => {
                 e.preventDefault();
                 if (!btnRoadmapEl.disabled) {
-                    openRoadmapModal();
+                    openRoadmapPage();
                 }
             });
             // RÈGLE : Le bouton démarre STRICTEMENT désactivé en attente du clic « Créer la vidéo »
@@ -6866,6 +7018,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         const PREF_KEY_TEMPLATE = 'vibeeditor_pref_template';
         const PREF_KEY_SUBTITLE_STYLE = 'vibeeditor_pref_subtitle_style';
         const API_KEY_GOOGLE = 'vibeeditor_api_google';
+        const API_KEY_TAVILY = 'vibeeditor_api_tavily';
 
         const PREF_KEY_GEMINI_MODEL = 'vibeeditor_pref_gemini_model';
 
@@ -6914,11 +7067,14 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         // =========================================================================
         const API_KEY_GROQ = 'vibeeditor_api_key_groq';
         const API_KEY_OPENROUTER = 'vibeeditor_api_key_openrouter';
+        let agentRouterModels = [];
 
         let defaultKomboOrder = [
             { id: 'gemini', name: 'Google Gemini', desc: 'Modèle IA natif polyvalent', model: 'gemini-3.5-flash-lite', enabled: true },
             { id: 'groq', name: 'Groq Cloud AI', desc: 'Inférence éclair Qwen 3.8 & GPT-OSS 120B', model: 'qwen/qwen3.8-27b', enabled: true },
-            { id: 'openrouter', name: 'OpenRouter (Modèles Gratuits)', desc: 'Nemotron Reasoning, Flint, Ling', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', enabled: true }
+            { id: 'openrouter', name: 'OpenRouter', desc: 'Nemotron 3 Nano Omni', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', enabled: true },
+            { id: 'agentrouter', name: 'AgentRouter', desc: 'Modèles testés et disponibles', model: 'deepseek-v4.1-flash', enabled: false },
+            { id: 'cloudflare', name: 'Cloudflare Workers AI', desc: 'Modèle IA Cloudflare', model: '@cf/meta/llama-3.1-8b-instruct', enabled: false }
         ];
 
         let currentKomboOrder = [...defaultKomboOrder];
@@ -6942,9 +7098,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 const isPrimary = index === 0;
                 card.className = `kombo-item-card ${item.enabled ? 'is-active' : 'is-disabled'} ${isPrimary ? 'is-primary' : ''}`;
 
-                const priorityLabel = isPrimary 
-                    ? '1️⃣ Prioritaire (Par défaut)' 
-                    : `${index + 1}️⃣ Secours ${index}`;
+                const priorityLabel = isPrimary ? 'Prioritaire' : `Secours ${index}`;
 
                 let modelSelectHtml = '';
                 if (item.id === 'gemini') {
@@ -6966,11 +7120,14 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 } else if (item.id === 'openrouter') {
                     modelSelectHtml = `
                         <select class="kombo-model-select" onchange="onKomboModelChanged(${index}, this.value)" title="Choisir le modèle OpenRouter">
-                            <option value="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" ${item.model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' ? 'selected' : ''}>nvidia/nemotron-3-nano-omni-30b (Reasoning)</option>
-                            <option value="recursive/flint-v1.0:free" ${item.model === 'recursive/flint-v1.0:free' ? 'selected' : ''}>recursive/flint-v1.0:free (Chat)</option>
-                            <option value="inclusionai/ling-3.2-flash:free" ${item.model === 'inclusionai/ling-3.2-flash:free' ? 'selected' : ''}>inclusionai/ling-3.2-flash:free (Flash)</option>
+                            <option value="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" ${item.model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' ? 'selected' : ''}>nvidia/nemotron-3-nano-omni-30b</option>
                         </select>
                     `;
+                } else if (item.id === 'agentrouter') {
+                    const modelId = String(item.model || 'deepseek-v4.1-flash').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    modelSelectHtml = `<input class="kombo-model-select" value="${modelId}" aria-label="Modèle AgentRouter" title="Modèle AgentRouter utilisé" readonly>`;
+                } else if (item.id === 'cloudflare') {
+                    modelSelectHtml = `<input class="kombo-model-select" value="${item.model || '@cf/meta/llama-3.1-8b-instruct'}" aria-label="Modèle Cloudflare Workers AI" readonly title="Modèle Cloudflare configuré">`;
                 }
 
                 card.innerHTML = `
@@ -7037,11 +7194,14 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 if (providerId === 'groq') currentKey = document.getElementById('apiKeyGroq')?.value || '';
                 else if (providerId === 'gemini') currentKey = document.getElementById('apiKeyGoogle')?.value || '';
                 else if (providerId === 'openrouter') currentKey = document.getElementById('apiKeyOpenrouter')?.value || '';
+                else if (providerId === 'agentrouter') currentKey = document.getElementById('apiKeyAgentrouter')?.value || '';
+                else if (providerId === 'cloudflare') currentKey = document.getElementById('cloudflareApiToken')?.value || '';
 
                 const res = await fetch('/api/ai/test-provider', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ provider: providerId, model: item.model, apiKey: currentKey })
+                    body: JSON.stringify({ provider: providerId, model: item.model, apiKey: currentKey,
+                        accountId: document.getElementById('cloudflareAccountId')?.value || '' })
                 });
                 const data = await res.json();
                 if (data.success) {
@@ -7139,6 +7299,50 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             }
         }
 
+        async function loadAgentRouterModels(showFeedback = true) {
+            const key = document.getElementById('apiKeyAgentrouter')?.value?.trim() || '';
+            const button = document.getElementById('btnLoadAgentrouterModels');
+            const status = document.getElementById('agentrouterModelsStatus');
+            clearTimeout(window.agentRouterStatusTimer);
+            const showStatus = message => {
+                if (status) status.textContent = message;
+                window.agentRouterStatusTimer = setTimeout(() => { if (status) status.textContent = ''; }, 5000);
+            };
+            if (!key) {
+                showStatus('Saisis d’abord ta clé API.');
+                if (showFeedback && typeof showToast === 'function') showToast('Ajoute la clé API AgentRouter dans les paramètres.', 'error');
+                return false;
+            }
+            if (button) { button.disabled = true; button.textContent = 'Chargement…'; }
+            showStatus('Test des modèles…');
+            try {
+                const response = await fetch('/api/ai/agentrouter-models', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ apiKey: key })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || `AgentRouter HTTP ${response.status}`);
+                if (!Array.isArray(data.models) || !data.models.length) throw new Error(`Aucun modèle n’a répondu parmi ${data.checked || 0} modèles du catalogue.`);
+                agentRouterModels = data.models;
+                const item = currentKomboOrder.find(entry => entry.id === 'agentrouter');
+                if (item && !agentRouterModels.some(model => model.id === item.model)) {
+                    item.model = agentRouterModels.find(model => /deepseek-v4\.1-flash/i.test(model.id))?.id || agentRouterModels[0].id;
+                }
+                if (item) item.enabled = true;
+                showStatus(`${agentRouterModels.length}/${data.checked} modèles répondent.`);
+                renderKomboListUI();
+                if (showFeedback && typeof showToast === 'function') showToast(`${agentRouterModels.length} modèle(s) AgentRouter testé(s) et fonctionnel(s).`);
+                return true;
+            } catch (error) {
+                showStatus(`Échec : ${error.message}`);
+                if (showFeedback && typeof showToast === 'function') showToast(`AgentRouter : ${error.message}`, 'error');
+                return false;
+            } finally {
+                if (button) { button.disabled = false; button.textContent = 'Charger les modèles'; }
+            }
+        }
+        window.loadAgentRouterModels = loadAgentRouterModels;
+
         // CHARGEMENT INITIAL (LocalStorage + /api/settings api_config.json)
         window.addEventListener('load', async () => {
             // Initialisation synchrone immédiate du Kombo IA
@@ -7149,6 +7353,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     if (cleaned) currentKomboOrder = cleaned;
                 }
             } catch (e) {}
+            if (!currentKomboOrder.some(item => item.id === 'cloudflare')) {
+                currentKomboOrder.push({ ...defaultKomboOrder.find(item => item.id === 'cloudflare') });
+            }
             normalizeKomboModels(currentKomboOrder);
             renderKomboListUI();
             // 1. LocalStorage
@@ -7160,6 +7367,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const savedTemplate = localStorage.getItem(PREF_KEY_TEMPLATE);
             const savedSubtitleStyle = localStorage.getItem(PREF_KEY_SUBTITLE_STYLE);
             const savedGoogle = localStorage.getItem(API_KEY_GOOGLE);
+            const savedTavily = localStorage.getItem(API_KEY_TAVILY);
 
             let savedGeminiModel = localStorage.getItem(PREF_KEY_GEMINI_MODEL);
             if (savedGeminiModel && (savedGeminiModel.includes('argon') || savedGeminiModel.includes('pro'))) {
@@ -7184,6 +7392,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             if (savedTemplate && document.getElementById('prefTemplate')) document.getElementById('prefTemplate').value = savedTemplate;
             if (savedSubtitleStyle && document.getElementById('prefSubtitleStyle')) document.getElementById('prefSubtitleStyle').value = savedSubtitleStyle;
             if (savedGoogle && document.getElementById('apiKeyGoogle')) document.getElementById('apiKeyGoogle').value = savedGoogle;
+            if (savedTavily && document.getElementById('apiKeyTavily')) document.getElementById('apiKeyTavily').value = savedTavily;
             if (savedElevenlabs && document.getElementById('apiKeyElevenlabs')) document.getElementById('apiKeyElevenlabs').value = savedElevenlabs;
             if (savedElevenModel && document.getElementById('elevenlabsModelId')) document.getElementById('elevenlabsModelId').value = savedElevenModel;
             if (savedPixabay && document.getElementById('apiKeyPixabay')) document.getElementById('apiKeyPixabay').value = savedPixabay;
@@ -7219,12 +7428,31 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                         document.getElementById('apiKeyOpenrouter').value = cfg.openrouter_api_key;
                         localStorage.setItem(API_KEY_OPENROUTER, cfg.openrouter_api_key);
                     }
+                    if (document.getElementById('cloudflareAccountId')) document.getElementById('cloudflareAccountId').value = cfg.cloudflare_account_id || '';
+                    if (document.getElementById('cloudflareApiToken')) document.getElementById('cloudflareApiToken').value = cfg.cloudflare_api_token || '';
+                    if (document.getElementById('apiKeyAgentrouter')) document.getElementById('apiKeyAgentrouter').value = cfg.agentrouter_api_key || '';
                     if (Array.isArray(cfg.ai_kombo_order) && cfg.ai_kombo_order.length > 0) {
                         const cleaned = sanitizeKomboOrder(cfg.ai_kombo_order);
                         if (cleaned) currentKomboOrder = cleaned;
                         normalizeKomboModels(currentKomboOrder);
                     }
+                    if (!currentKomboOrder.some(item => item.id === 'cloudflare')) {
+                        currentKomboOrder.push({ id: 'cloudflare', name: 'Cloudflare Workers AI', desc: 'Modèle IA Cloudflare', model: cfg.cloudflare_model || '@cf/meta/llama-3.1-8b-instruct', enabled: Boolean(cfg.cloudflare_account_id && cfg.cloudflare_api_token) });
+                    }
+                    const cloudflareItem = currentKomboOrder.find(item => item.id === 'cloudflare');
+                    if (cloudflareItem) {
+                        cloudflareItem.model = cfg.cloudflare_model || cloudflareItem.model || '@cf/meta/llama-3.1-8b-instruct';
+                        cloudflareItem.enabled = Boolean(cfg.cloudflare_account_id && cfg.cloudflare_api_token);
+                    }
+                    if (!currentKomboOrder.some(item => item.id === 'agentrouter')) {
+                        currentKomboOrder.push({ id: 'agentrouter', name: 'AgentRouter', desc: 'Modèles testés et disponibles', model: cfg.agentrouter_model || 'deepseek-v4.1-flash', enabled: Boolean(cfg.agentrouter_api_key) });
+                    } else {
+                        const agentrouterItem = currentKomboOrder.find(item => item.id === 'agentrouter');
+                        if (cfg.agentrouter_model) agentrouterItem.model = cfg.agentrouter_model;
+                        if (cfg.agentrouter_api_key) agentrouterItem.enabled = true;
+                    }
                     renderKomboListUI();
+                    if (cfg.agentrouter_api_key) loadAgentRouterModels(false);
 
                     if (cfg.gemini_model) {
                         setGeminiModelUI(cfg.gemini_model);
@@ -7234,6 +7462,10 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     if (cfg.google_api_key && document.getElementById('apiKeyGoogle')) {
                         document.getElementById('apiKeyGoogle').value = cfg.google_api_key;
                         localStorage.setItem(API_KEY_GOOGLE, cfg.google_api_key);
+                    }
+                    if (cfg.tavily_api_key && document.getElementById('apiKeyTavily')) {
+                        document.getElementById('apiKeyTavily').value = cfg.tavily_api_key;
+                        localStorage.setItem(API_KEY_TAVILY, cfg.tavily_api_key);
                     }
                     if (cfg.elevenlabs_api_key && document.getElementById('apiKeyElevenlabs')) {
                         document.getElementById('apiKeyElevenlabs').value = cfg.elevenlabs_api_key;
@@ -7702,6 +7934,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const sections = [
                 document.getElementById('sec-general'),
                 document.getElementById('sec-voice'),
+                document.getElementById('sec-kombo'),
                 document.getElementById('sec-api'),
                 document.getElementById('sec-render'),
                 document.getElementById('sec-downloads')
@@ -7765,6 +7998,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             localStorage.setItem(PREF_KEY_GEMINI_MODEL, geminiModel);
 
             const googleKey = document.getElementById('apiKeyGoogle').value.trim();
+            const tavilyKey = document.getElementById('apiKeyTavily')?.value.trim() || '';
             const elevenlabsKey = document.getElementById('apiKeyElevenlabs').value.trim();
             const elevenlabsVoice = document.getElementById('elevenlabsVoiceId').value.trim();
             const elevenlabsModel = document.getElementById('elevenlabsModelId').value.trim();
@@ -7782,6 +8016,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             localStorage.setItem(PREF_KEY_TEMPLATE, template);
             localStorage.setItem(PREF_KEY_SUBTITLE_STYLE, subtitleStyle);
             localStorage.setItem(API_KEY_GOOGLE, googleKey);
+            localStorage.setItem(API_KEY_TAVILY, tavilyKey);
             localStorage.setItem(API_KEY_ELEVENLABS, elevenlabsKey);
             localStorage.setItem(ELEVENLABS_VOICE_ID, elevenlabsVoice);
             localStorage.setItem(ELEVENLABS_MODEL_ID, elevenlabsModel);
@@ -7807,10 +8042,15 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                                                 
                         groq_api_key: (document.getElementById('apiKeyGroq')?.value || '').trim(),
                         openrouter_api_key: (document.getElementById('apiKeyOpenrouter')?.value || '').trim(),
+                        agentrouter_api_key: (document.getElementById('apiKeyAgentrouter')?.value || '').trim(),
+                        agentrouter_model: currentKomboOrder.find(item => item.id === 'agentrouter')?.model || 'deepseek-v4.1-flash',
+                        cloudflare_account_id: (document.getElementById('cloudflareAccountId')?.value || '').trim(),
+                        cloudflare_api_token: (document.getElementById('cloudflareApiToken')?.value || '').trim(),
                         ai_kombo_order: currentKomboOrder,
                         ai_kombo_enabled: true,
                         gemini_model: geminiModel,
                         google_api_key: googleKey,
+                        tavily_api_key: tavilyKey,
                         elevenlabs_api_key: elevenlabsKey,
                         elevenlabs_voice_id: elevenlabsVoice,
                         elevenlabs_model_id: elevenlabsModel,
@@ -8044,6 +8284,15 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
       const tests = [
         { label: 'Google AI Studio · Gemini', fieldId: 'apiKeyGoogle', test: async key => getApiTestResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`), key) },
+        { label: 'Tavily · Recherche web', fieldId: 'apiKeyTavily', test: async key => {
+          const response = await fetch('/api/research/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+          const data = await response.json().catch(() => ({}));
+          return response.ok && data.success
+            ? { state: 'success', message: data.message || 'Recherche réelle réussie.' }
+            : { state: 'error', message: response.status === 404 && /route api non trouvée/i.test(data.error || '')
+              ? 'Le serveur actuellement ouvert n’a pas chargé la route Tavily. Ferme puis relance MarvidFlow (ou npm run studio), puis réessaie.'
+              : (data.error || `Le serveur local a renvoyé HTTP ${response.status}.`) };
+        } },
         { label: 'Groq Cloud', fieldId: 'apiKeyGroq', test: async key => getApiTestResponse(await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${key}` } }), key) },
         { label: 'OpenRouter', fieldId: 'apiKeyOpenrouter', test: async key => getApiTestResponse(await fetch('https://openrouter.ai/api/v1/models', { headers: { Authorization: `Bearer ${key}` } }), key) },
         { label: 'ElevenLabs · Voix off', fieldId: 'apiKeyElevenlabs', test: async key => getApiTestResponse(await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': key } }), key) },
@@ -8062,7 +8311,13 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
           }
         },
         { label: 'Brandfetch · Logos', fieldId: 'apiKeyBrandfetch', test: async key => getApiTestResponse(await fetch('https://api.brandfetch.io/v2/brands/apple.com', { headers: { Authorization: `Bearer ${key}` } }), key) },
-        { label: 'Clipdrop · Détourage', fieldId: 'apiKeyBgRemove', test: async () => ({ state: 'skipped', message: 'Test automatique indisponible : ce service exige une image. Aucun fichier ne sera envoyé pendant une simple vérification.' }) },
+        { label: 'Clipdrop / Remove.bg · Détourage', fieldId: 'apiKeyBgRemove', test: async key => {
+          const response = await fetch('/api/background-removal/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+          const data = await response.json().catch(() => ({}));
+          return response.ok && data.success
+            ? { state: 'success', message: data.message || 'Clé validée.' }
+            : { state: 'error', message: data.message || data.error || `Le serveur local a renvoyé HTTP ${response.status}.` };
+        } },
         { label: 'Sketchfab · Modèles 3D', fieldId: 'apiKeySketchfab', test: async key => getApiTestResponse(await fetch('https://api.sketchfab.com/v3/me', { headers: { Authorization: `Token ${key}` } }), key) }
       ];
 

@@ -10,11 +10,11 @@ Le montage sert une seule chose : **garder le spectateur jusqu'à la fin**. Chaq
 ## 1. Le hook
 
 ### 1.1 Anatomie (0–3 s en short, 0–15 s en long)
-1. **Image à t = 0** : du mouvement, un visuel fort. Jamais de noir, de logo, d'intro, de « Salut à tous », ni de « dans cette vidéo nous allons ».
-2. **Voix dès 0–0.2 s.**
-3. **Texte ≤ 6 mots**, mot-choc en `slam` ou `maskReveal` rapide.
-4. **Une promesse ou une tension** claire avant 3 s (short) / 15 s (long) : le spectateur sait ce qu'il gagne ou ce qu'il risque.
-5. SFX d'impact synchronisé sur le mot-choc (voir `sound_design`).
+1. **Image à t = 0** : montrer le sujet ou l'action demandés immédiatement ; ne pas ajouter une intro, un logo ou un décor générique.
+2. Ajouter une voix uniquement si la configuration audio la demande.
+3. Un titre court peut aider une vidéo éditoriale ; ne pas inventer de slogan ou de texte pour une scène visuelle qui n'en a pas besoin.
+4. N'ajouter promesse, tension ou conflit que si le brief les porte ; ne pas inventer de fait pour fabriquer un hook.
+5. Ajouter des SFX uniquement si la configuration audio les autorise et s'ils servent réellement l'action.
 
 ### 1.2 Formules (adapter au sujet)
 | Type | Modèle |
@@ -26,7 +26,7 @@ Le montage sert une seule chose : **garder le spectateur jusqu'à la fin**. Chaq
 | Question à enjeu | « Et si ton téléphone t'écoutait vraiment ? » |
 | Promesse + délai | « En 60 secondes, tu vas comprendre pourquoi… » |
 | Interruption visuelle | Plan inattendu + texte en contradiction avec l'image |
-Règles : spécifique > vague (« 3 milliards » > « beaucoup ») ; une seule idée ; pas de réponse dans le hook (on ouvre une boucle, on la ferme plus tard) ; le hook doit être vrai : le contenu tient la promesse.
+Règles : les formules sont des exemples réservés aux vidéos narratives. Une demande d'action, de démonstration ou de scène 3D commence directement sur son sujet, sans formule éditoriale forcée.
 
 ## 2. Structure et rétention
 
@@ -44,7 +44,7 @@ Hook (0–15 s) → Contexte / enjeux (15–45 s) → Chapitre 1 → … → Cha
 ```
 Hook (0–3 s) → Montée (3–20 s) → Chute / payoff (20–30 s) → Boucle ou CTA intégré
 ```
-- Changement visuel **toutes les 1.5–3 s** (cut, zoom, changement de texte).
+- Rythme adapté à la durée, au mouvement réel et à la compréhension. Ne pas imposer un zoom, un changement de texte ou une coupe à intervalle fixe.
 - Pas de CTA séparé : l'intégrer à la dernière phrase ; ou terminer sur une phrase qui se raccorde au début (boucle).
 - Une seule idée. Si le script a deux idées, ce sont deux shorts.
 
@@ -71,7 +71,7 @@ Règle d'or : **ne pas redire à l'écran ce qui est dit**. L'écran apporte ce 
 | Une évolution dans le temps | Courbe / barres animées | `chart.js` |
 | Un lieu, un pays, un trajet | Carte animée + drapeau | `fetch_map.cjs`, `fetch_flag.cjs` |
 | Un club / équipe de football | Logo officiel HD PNG/SVG | `fetch_football_logo.cjs` |
-| Une entreprise, une marque citée (voix/script) | **Toujours illustrer** par son logo officiel téléchargé et affiché en grand (ou typographie éditoriale assumée si logo absent) | `brandfetch.cjs` |
+| Une entreprise, une marque citée (voix/script) | Logo uniquement si demandé ou indispensable à l'action de la scène | `brandfetch.cjs` |
 | Une affirmation à prouver / une source | Capture de l'article avec phrase surlignée | `record_web.cjs` + `highlight` |
 | Une personne | Photo détourée ou archive **fidèle à l'âge et à la date exacte du récit** | `remove_bg.cjs`, `coverr.cjs` |
 | Une action concrète (courir, payer, taper) | B-roll littéral | `coverr.cjs` |

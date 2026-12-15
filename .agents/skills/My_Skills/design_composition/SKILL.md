@@ -63,6 +63,7 @@ html,body{margin:0;width:var(--W);height:var(--H);overflow:hidden;background:#00
 - Longueur de ligne : 9:16 → 18–26 caractères ; 16:9 → 32–42. 2 lignes maximum pour les sous-titres.
 - Alignement : centré pour le hook et les mots-chocs ; aligné à gauche pour tout texte de lecture (listes, définitions).
 - Contraste texte/fond ≥ 4.5:1 (≥ 7:1 pour les petites tailles). Texte sur image → toujours un scrim ou un contour, jamais « nu ».
+- Contrôle de sortie : analyser la composition HTML entière à plusieurs moments avec 07_Scripts/check-contrast.cjs. Un contraste calculé sur une couleur CSS seule ne suffit pas si le fond varie ; corriger les éléments signalés ou ajouter un scrim opaque mesuré.
 ```css
 .scrim-b{background:linear-gradient(to top,rgba(0,0,0,.7),rgba(0,0,0,0) 55%)}
 .t-stroke{-webkit-text-stroke:calc(var(--u)*.6) #000;paint-order:stroke fill}
@@ -94,7 +95,7 @@ Un seul système de texte « parlé » à l'écran à la fois : si un titre appa
    - Ratio de contraste minimal : 4.5:1 pour le texte courant, 7:1 pour les logos et titrages clés.
 
 2. **Illustration Systématique des Marques Évoquées, Taille Héroïque & Fallback Assumé (Règle Vidéo Générale)** :
-   - **Tout nom de marque cité par le script/voix DOIT être illustré** : télécharger son logo officiel via `07_Scripts/brandfetch.cjs` (ex: *eBay, PayPal, Compaq, NASA*) et l'afficher **en grand et bien lisible** (`height: 44px–140px` / `width: 180px–450px`) afin que le spectateur l'identifie instantanément sans se demander *« c'est qui ? »*.
+   - **Logo seulement si la scène en a besoin** : une marque citée dans la voix ou le script n'impose pas son logo à l'image. L'ajouter si le brief le demande ou si son identité visuelle sert directement la scène ; utiliser alors le fichier officiel de la bonne marque, sans le transformer en signature décorative.
    - **Si logo indisponible ou incompatible avec le design** : utiliser un traitement éditorial typographique propre et assumé (texte seul stylisé) — **jamais** de logo dessiné/bricolé à la main ni de miniature timide `24px–32px`.
 
 3. **Contention Stricte & Cadrage sans Tranches Coupées des Portraits en Card (`overflow: hidden`)** :

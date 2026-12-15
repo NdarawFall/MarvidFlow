@@ -158,6 +158,7 @@ heygen-new/
 │   ├── .gitkeep                # Dossier vide par défaut sur Git pour la confidentialité et le stockage
 │   └── README.md               # Guide d'organisation des rushes par client
 └── Docs/                       # Documentation officielle du projet, guides et captures d'écran
+    ├── DESIGN_SYSTEM.md                  # Identité et règles UX/UI de l'interface MarvidFlow
     ├── images/                          # Captures d'écran officielles du studio (dashboard, studio, clients, assets, reseaux, create_video)
     ├── DOCUMENTATION_CREATION_VIDEO.md  # Guide complet de création vidéo
     └── MARVIDFLOW_AI_COACH_SKILL.md     # Master prompt / Skill IA pour le brainstorming externe
@@ -213,3 +214,7 @@ Afin d'éviter tout conflit et d'assurer une traçabilité totale entre une vid�
 | **`09_Pages/`** | Pérenne | Écrans et interfaces utilisateur du Studio web. | Maintenance et affichage UI. |
 | **`Clients/`** | Données locales | Rushes et vidéos brutes non montées déposées par l'utilisateur pour ses clients. | Lecture par l'IA lors du montage, ignoré par Git. |
 | **`Docs/`** | Pérenne | Documentation officielle du projet et guides utilisateurs. | Maintenance et enrichissement documentaire. |
+
+## 5. Référence UI de l’application
+
+Toute modification des pages et composants de MarvidFlow doit suivre [`Docs/DESIGN_SYSTEM.md`](../../Docs/DESIGN_SYSTEM.md). Ne pas ajouter automatiquement des micro-surtitres génériques, slogans de remplissage ou icônes étoiles/étincelles décoratives ; chaque élément doit clarifier le contenu, la navigation ou une action.

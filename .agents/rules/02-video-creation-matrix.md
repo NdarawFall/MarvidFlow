@@ -2,6 +2,19 @@
 
 Ce document réunit l'ensemble des règles fondamentales de conception vidéo, de motion design et de direction artistique appliquées par l'IA.
 
+## Mémoire permanente — qualité vidéo, respect de l'architecture et contrôle visuel
+
+- **Ne pas installer une technologie par réflexe.** Examiner d'abord l'architecture, les dépendances et les outils présents (dont FFmpeg). Une nouvelle dépendance est justifiée seulement si la fonctionnalité la requiert réellement, qu'aucun outil existant ne répond au besoin et que l'ajout s'intègre à l'architecture. Ne pas contourner une erreur ponctuelle en remplaçant silencieusement un binaire ou une configuration. Un changement de code est normal pour une tâche qui concerne l'application ; une création vidéo seule n'autorise pas la refonte de son moteur.
+- **Recherche des assets en deux temps.** Chercher d'abord dans les dossiers pertinents de `01_Assets/` par nom exact, nom normalisé et alias/synonymes (ex. `Bayern`, `Bayern Munich`, `Bayern München`, `bayern-munchen`). Examiner le vrai fichier et sa provenance avant de le réutiliser. Un nom ou un score de correspondance n'est pas une validation visuelle.
+- Si l'asset manque, utiliser d'abord le script spécialisé déjà fourni : `fetch_football_logo.cjs` pour les blasons de clubs (il sait aussi réutiliser son cache local) ; `brandfetch.cjs` pour les logos de marques. Vérifier la réussite et l'identité de l'asset avant de le proposer aux scènes. Éviter les doublons si une version équivalente existe déjà dans les ressources du projet.
+- N'utiliser une autre méthode que si le script spécialisé échoue ou ne couvre pas l'asset ; choisir une source fiable et réutilisable, et conserver la provenance. Brave Search peut découvrir des pages, mais le résultat de recherche n'est pas à lui seul une autorisation d'utiliser une image. La restriction B-roll YouTube ci-dessous reste distincte des scripts dédiés aux logos et autres assets.
+- **La liste de ressources est un inventaire, pas une sélection éditoriale.** Un chemin existant ou un nom de fichier contenant « AI » ne prouve pas que son image convient. Examiner son contenu et sa provenance, et l'associer à une scène précise. Ne jamais employer des photos, captures de tutoriels, références de design ou images de template hors sujet pour remplir l'écran.
+- Quand les images pertinentes ne sont pas requises ou disponibles, concevoir du motion design original et porteur de sens avec les outils présents : formes vectorielles, typographie cinétique, SVG, CSS/GSAP et Three.js si cela sert réellement la scène. Des cartes génériques ou un fond interchangeable ne remplacent pas le récit.
+- Avant la génération, vérifier la fidélité littérale au brief et la lisibilité du plan. Pour une demande narrative ou publicitaire, vérifier hook, progression, climax et conclusion. Pour une demande d'action visuelle ou de scène 3D, préserver le sujet, le décor et l'action décrits ; ne pas inventer conflit, slogan, marque ou climax. Corriger tout storyboard vague ou hors sujet avant la production.
+- **Seuil avant première présentation : au moins 85/100** selon le barème d'`AGENTS.md`. Toutes les contraintes explicites du brief restent obligatoires : sujet, durée, format, audio, identité visuelle et logo s'il est demandé. Corriger les défauts évidents avant de demander à l'utilisateur son temps ou ses crédits pour une revue.
+- Contrôler les éléments dans une prévisualisation réelle : fond, contraste, rythme, entrées/sorties, transitions motivées, lisibilité, chevauchements de textes, révélation de marque et image finale. Vérifier le rendu d'un logo, pas uniquement son chemin : le SVG OpenAI local a un tracé noir par défaut et devient invisible sur fond sombre. Le nom de la marque écrit ne remplace pas le logo demandé.
+- Le fait d'avoir chargé un skill dans le journal ne prouve pas qu'il est appliqué. Comparer la composition finale au storyboard et aux skills concernés. Utiliser d'abord les moyens de prévisualisation installés ; vérifier la syntaxe et les chemins ne valide pas l'esthétique ou l'absence de chevauchement. Ne pas déclarer une vidéo visuellement réussie sans l'avoir vue.
+
 ---
 
 ## 1. Principes Fondamentaux & Règles d'Or (Les 25 Règles)
@@ -10,9 +23,9 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
    - L'IA utilisée pour l'analyse narrative, la planification des outils et la génération du code est **Google Gemini**, configuré avec la clé **Google AI Studio** (`google_api_key` stockée dans `07_Scripts/api_config.json`).
 2. **Pas de génération d'images par l'IA** :
    - **L'IA ne doit JAMAIS générer d'images.** Toutes les images d'illustration nécessaires doivent être **fournies au départ par l'utilisateur** via l'interface d'upload.
-3. **Téléchargement externe & B-Roll strictement limité à YouTube** :
-   - **Aucun autre B-Roll externe que YouTube** n'est autorisé.
-   - Cette étape est entièrement **modulable et non-fixe** : elle n'est déclenchée que si le prompt ou les paramètres requièrent explicitement un extrait YouTube via `07_Scripts/youtube_clip.cjs`.
+3. **Téléchargement externe & B-Roll pertinent** :
+   - Réutiliser uniquement un fichier local dont le contenu correspond à la scène ; l'inventaire ne doit jamais servir de décoration ou de remplissage.
+   - Pour un B-roll réellement utile et retenu au storyboard, utiliser les intégrations existantes `youtube_clip.cjs` ou `coverr.cjs` selon la source configurée, vérifier le téléchargement et conserver sa provenance. Aucun B-roll ne doit remplacer une scène 3D demandée.
 4. **Options Audio autorisées & Règle Anti-Saccade** :
    - Les 4 seules options audio autorisées sont :
      - `voice_only` : Voix off seulement (narration pure via ElevenLabs ou HeyGen).
@@ -50,6 +63,13 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
     - Pas de plans fixes statiques sans vie. Intégrer un travelling lent continu (`slow push-in` scale 1.0 -> 1.06).
     - Zooms tactiques ciblés (`scale: 1.35`) lors d'une action clé, puis dézoom fluide.
     - **Interdiction des zooms destructeurs qui coupent les textes ou débordent du cadre.** Lisibilité à 100% en permanence.
+    - Le push-in et le pull-back / dézoom font partie de la grammaire de montage. L'IA choisit ceux qui servent l'idée : rapprocher pour révéler un détail ou renforcer un enjeu, reculer pour montrer le contexte, respirer ou conclure. Ne pas imposer un zoom à chaque plan ; ne pas laisser une vidéo entière avec le seul mouvement global presque imperceptible du wrapper.
+    - Chaque scène doit annoncer un mouvement de caméra concret dans son plan. Faire varier push-in, pull-back, panoramique, travelling, parallaxe, recadrage ou plan stable intentionnel. Éviter deux chorégraphies identiques à la suite et adapter leur rythme au sujet. Les zooms ciblent le sujet et préservent les zones sûres.
+    - Varier la direction artistique d'une vidéo à l'autre : palette, texture de fond, métaphore, typographie, rythme, mise en page et langage de transition. Ne pas réutiliser un même template ou une même combinaison d'animations par défaut.
+13 bis. **Contraste mesurable & lisibilité** :
+    - Respecter au minimum WCAG AA : 4.5:1 pour le texte courant et 3:1 pour le grand texte ; viser 7:1 pour les petits textes, logos et informations essentielles.
+    - Sur les images, textures, dégradés et fonds changeants, poser un scrim ou une surface opaque derrière les textes. Vérifier les couleurs sur leur fond effectivement rendu à plusieurs instants de la scène.
+    - Après génération, lancer node 07_Scripts/check-contrast.cjs sur la composition complète et corriger les couleurs ou renforcer le scrim si le contrôle détecte des éléments illisibles.
 14. **Animations Différenciées par Typologie d'Élément** :
     - Bannir l'animation unique (fade-slide générique sur tout).
     - Titres : Kinetic typography, word-by-word reveal, tracking expand.
@@ -83,9 +103,9 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
 21. **Intégration Vidéo HTML5 & B-Roll (Contrat Studio & Zéro Saccade)** :
     - Toute balise `<video>` DOIT comporter `data-start="T_DEBUT" data-end="T_FIN" data-duration="DUREE" muted loop playsinline preload="auto"`.
     - Non-ingérence JS en mode Studio (`isIframeMode === true`) : le Studio gère automatiquement `play()`, `pause()` et le scrubbing.
-22. **Illustration Obligatoire de Toute Marque Citée & Interdiction de Dessiner un Logo** :
-    - **Illustration systématique (Voix / Script → Écran)** : Dès qu'une vidéo cite une entreprise, marque ou institution (ex: *eBay, PayPal, Compaq, NASA, Tesla*), l'IA DOIT télécharger son logo officiel dans `01_Assets/Logos/` (`node 07_Scripts/brandfetch.cjs <domaine>` ou Iconify/Wikimedia) et **l'afficher en grand** pour que le spectateur le reconnaisse immédiatement. Si aucun logo officiel n'existe ou que la composition ne l'autorise pas, utiliser un traitement typographique sobre assumé (jamais de mention isolée sans contexte visuel ni d'approximation SVG dessinée par l'IA).
-    - **L'IA ne doit JAMAIS dessiner ou inventer un logo de marque en code** (aucun bricolage ou approximation SVG faite maison). Si nécessaire, prévenir l'utilisateur si un logo introuvable doit être fourni.
+22. **Logos uniquement lorsqu'ils sont pertinents** :
+    - Une marque citée dans la narration n'impose pas l'affichage de son logo. Ajouter un logo seulement si le brief demande la marque visuellement ou si son identité est indispensable à la scène.
+    - Réutiliser ou télécharger le fichier officiel correspondant à cette marque précise ; jamais un logo voisin, un fichier choisi par simple présence, une signature de fin automatique ou une approximation SVG inventée.
 
 23. **Règle Stricte des Couleurs de Texte & Titres à l'Écran (2 Couleurs Max)** :
     - **Le titre ou tout bloc de texte affiché à l'écran ne doit JAMAIS avoir plus de 2 couleurs.** Interdiction formelle d'utiliser 3 couleurs ou plus sur un même bloc typographique (bannissement du texte arc-en-ciel / multicolore).
@@ -94,14 +114,10 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
       - Option B : **Dégradé bicolore** : Dégradé fluide entre 2 teintes uniquement (`background: linear-gradient(135deg, #ffffff 0%, #ef4444 100%)`).
     - Cette règle garantit un impact visuel net, professionnel et une lisibilité instantanée en moins de 100 ms.
 
-24. **Bannissement Formel du Fond "Espace / Cosmique" en 3D & 4 Fonds Autorisés Uniquement** :
+24. **Arrière-plan 3D adapté au brief** :
     - **INTERDICTION FORMELLE ET ABSOLUE** de générer des arrière-plans de type "espace", "cosmos", "galaxie", "particules cosmiques flottantes" ou halos sombres sci-fi sur les scènes 3D Three.js.
-    - **Les 4 seuls types d'arrière-plans 3D autorisés sont :**
-      1. **Fond Blanc Pur Studio** (`#ffffff` ou `#f8fafc`) avec ombre de contact douce (`contact shadow`) au sol — Style épuré Apple / Design produit haut de gamme.
-      2. **Fond Noir Pur Minimaliste** (`#000000` ou `#050505` sans étoiles ni halos parasites) — Style cinéma OLED premium et contrasté.
-      3. **Fond de Couleur Unie** (ex: vert menthe `#2a9d8f`, terracotta `#e07a5f`, bleu ardoise uni, crème chaud) — Style isométrique pop et contemporain.
-      4. **Fond Dégradé Lumineux** (ex: dégradé doux vertical blanc vers gris perle `#ffffff` $\rightarrow$ `#e2e8f0`, ou dégradé clair pastel lumineux) — Ambiance studio daylight lumineuse et propre.
-    - L'univers visuel 3D doit rester sobre, net, moderne et professionnel sans jamais tomber dans le cliché spatial.
+    - Le décor demandé dans le brief (rue, stade, intérieur, paysage, plateau studio, etc.) est prioritaire sur les fonds de produit ou de studio. Ces fonds neutres sont des options uniquement quand le brief ne précise aucun lieu.
+    - Ne pas remplacer un lieu demandé par un fond abstrait générique.
 
 
 25. **Design System Vidéo Universel, Padding Cadre Harmonisé (16:9 & 9:16) & Règle Anti-Chevauchement** :
@@ -111,11 +127,11 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
       - **16:9 Paysage (1920×1080)** : `padding: 60px 80px 70px 80px;` (marge latérale symétrique de 80px).
       - **9:16 Vertical (1080×1920)** : `padding: 140px 80px 180px 80px;` (même marge latérale de 80px + safe-zones UI plateformes).
     - **Design System Agnostique (Structure, Échelle et Cohérence sans imposer de couleur ou police)** :
-      - *Architecture en 3 Slots verticaux* : Slot 1 (Haut / Hook), Slot 2 (Centre / Hero 3D ou Carte), Slot 3 (Bas / CTA ou Sous-titres).
+      - *Composition libre* : placer les éléments selon leur rôle et le format. Les slots, CTA, cartes et sous-titres sont facultatifs et ne doivent pas être ajoutés par défaut.
       - *Spacing Scale modulaire* : basé sur une grille de 8px (8px, 16px, 24px, 32px, 48px, 64px, 80px). Zéro valeur au hasard.
       - *Hiérarchie Typographique à 3 niveaux* : Titre ($\\times 2.2$ à $\\times 2.8$ du sous-titre), Sous-titre ($\\times 1.4$ à $\\times 1.6$), Corps / Badges ($1\\times$).
-      - *Rayon de courbure unique (`--radius-card`)* partagé par toutes les cartes de la vidéo (24px–32px ou 40px–48px). Badges à 999px.
-      - *Règle 60-30-10 structurelle* : 60% surface neutre de fond, 30% cartes et structure, 10% accentuation unique. Maximum 2 couleurs par bloc de texte.
+      - Les cartes et badges sont réservés aux contenus qui les justifient ; aucun rayon de carte ou pourcentage de surfaces n'est imposé à une scène sans carte.
+      - La palette 60-30-10 est un repère facultatif, pas une obligation de créer des surfaces ou des cartes.
 
 26. **Synchronisation Audio Stable & Anti-Saccades (Format MP3 & Zéro Seek en Pleine Lecture)** :
     - **Format Audio Obligatoire** : Toujours utiliser des fichiers audio compressés `.mp3` (192 kbps) mis en cache RAM intégrale par le navigateur. Bannir formellement les fichiers lourds `.wav` non compressés qui créent des stalls de streaming et des micro-coupures.
@@ -169,14 +185,9 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
     - **Contraste Absolu** : Utiliser un blanc pur tranchant (`#ffffff` ou `#f8fafc`) pour le texte principal, avec une couleur d'accent unique, vive et saturée (ex: vert émeraude OpenAI `#10a37f`, cyan vibrant) sur le mot clé d'impact.
     - **Positionnement Cinématographique** : Bannir l'empilement vertical centré systématique (logo en haut, titre au milieu, sous-titre en bas, tous centrés au même endroit). Composer avec la règle des tiers, l'asymétrie élégante et des hauteurs de ligne confortables.
 
-  * **Règle 36 : Variété Scénaristique Obligatoire (Zéro Scènes Jumelles / Anti-Monotonie)** :
-    - **INTERDICTION DES SCÈNES IDENTIQUES EN SÉRIE** : Il est interdit de produire une vidéo où toutes les scènes partagent le même layout (même fond bleu sombre, mêmes 3 ronds flous, même carte centrale).
-    - Chaque scène doit surprendre le spectateur avec un cadrage et une structure graphique différente :
-      - *Scène 1* : Révélation typographique héroïque et logo tranchant.
-      - *Scène 2* : Visualisation cinétique de performance (benchmark en pleine largeur, métrique géante nette).
-      - *Scène 3* : Workspace / flux de travail réel avec code haute lisibilité.
-      - *Scène 4* : Espace immersif épuré (vision multimodale ou split-screen cinématique).
-      - *Scène 5* : Climax sobre et mémorable avec signature de marque.
+  * **Règle 36 : Variété motivée par le brief** :
+    - Éviter les scènes visuellement clonées, mais ne jamais imposer un catalogue de formats préétabli.
+    - Choisir cadrage, composition et transition selon le sujet et l'action demandés. Une séquence cohérente peut garder le même lieu ou personnage tout en variant le point de vue. Duel, statistiques, interface, carte, logo et climax ne sont employés que s'ils servent le brief.
 
   * **Règle 37 : Typographie Dual-Font & Règle d'Unité du Nom de Marque** :
     - **Unité Stricte du Nom de Marque / Modèle** : Le nom d'un modèle ou d'une marque (ex: `ChatGPT Astra`) doit **toujours avoir la même police, la même graisse et la même couleur** (ex: les deux mots en Bold Sans noir ou blanc). Ne jamais appliquer deux polices différentes à l'intérieur du nom de marque lui-même.
@@ -192,7 +203,7 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
 
   * **Règle 39 : Motivation Absolue de la Caméra sur le Code & Zéro Mouvement Inutile** :
     - **Zéro slide sur du code inerte** : Il est strictement interdit de déplacer ou zoomer la caméra vers un bloc de code si ce code est statique et n'affiche aucune animation active. Si la caméra glisse ou zoome sur du code, le code DOIT impérativement être en train de s'écrire ou de streamer en direct (`typewriter`, streaming ligne par ligne, curseur lumineux actif).
-    - **Diversification Radicale par Scène** : Chaque scène d'une vidéo doit avoir une signature de caméra unique, sans répéter les mêmes enchaînements d'une scène à l'autre.
+    - **Mouvement motivé** : chaque scène choisit un mouvement caméra utile ou garde un cadre stable si le mouvement n'apporte rien. Varier les mouvements au fil de la vidéo sans créer de mouvement artificiel.
 
   * **Règle 40 : Interdiction Formelle des Textes Explicatifs Parasites (« Show, Don't Tell »)** :
     - **BANNISSEMENT DES LABELS ET TEXTES EXPLICATIFS EN MODE POWERPOINT** : Il est strictement interdit d'afficher des bandeaux de texte, des badges ou des statuts HUD qui décrivent ce qui se passe à l'écran (ex: *« Chambre plongée dans l'obscurité »*, *« Lumière allumée »*, *« Le personnage se prépare »*, *« Scène 1 : Arrivée »*).
@@ -262,7 +273,7 @@ Ce document réunit l'ensemble des règles fondamentales de conception vidéo, d
 
 
    * **Règle 48 : Intégration 3D Temps Réel & Garde Stricte Blender** :
-     - **Rendu 3D temps réel par défaut via Three.js** : Tout élément ou scène 3D intégrée dans une composition vidéo utilise le moteur WebGL Three.js avec des modèles `.glb` / `.gltf` préexistants dans `01_Assets/3D/` (éclairage studio 3 points, fond transparent `alpha: true`, synchronisation GSAP pure sur la timeline maîtresse `tl` pour 60 FPS constants et scrubbing à 0ms).
+     - **Rendu 3D temps réel par défaut via Three.js** : toute scène explicitement demandée en 3D doit initialiser un `WebGLRenderer`, contenir les objets visibles propres au brief et synchroniser leur rendu avec la timeline maîtresse `tl`. Utiliser un modèle `.glb` local seulement si son identité et son contenu correspondent ; sinon créer une géométrie Three.js adaptée au sujet ou télécharger un modèle pertinent avec l'outil du projet. Un canvas vide, une image, une carte HTML ou du texte animé seuls ne valident pas une demande 3D.
      - **Garde stricte Blender** : **L'IA ne doit JAMAIS lancer ou appeler Blender (que ce soit via le MCP Blender 3.6 LTS ou le script Blender CLI `07_Scripts/blender_tool.cjs`) sans que l'utilisateur ne le demande explicitement** (ex: pour convertir un asset 3D lourd, décimer un maillage ou générer un modèle 3D sur demande). Par défaut, l'IA privilégie Three.js et les modèles déjà optimisés dans `01_Assets/3D/`.
 
    * **Règle 49 : Flou de Mouvement de Caméra & Transitions Whip Pan Déterministes (SVG Filter feGaussianBlur)** :

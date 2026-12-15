@@ -324,6 +324,62 @@ function fetchRemoveBgBuffer(inputPath, apiKey) {
     });
 }
 
+/**
+ * Vérifie une clé auprès des deux services sans téléverser ni traiter d'image.
+ * Les API répondent avec une erreur de requête incomplète (400) après avoir
+ * accepté l'authentification ; aucune opération de détourage ni aucun crédit n'est consommé.
+ */
+function probeRemovalProvider(provider, apiKey) {
+    return new Promise((resolve) => {
+        const boundary = `----MarvidFlowKeyProbe${Date.now()}`;
+        const options = provider === 'Clipdrop'
+            ? { hostname: 'clipdrop-api.co', path: '/remove-background/v1', authHeader: 'x-api-key' }
+            : { hostname: 'api.remove.bg', path: '/v1.0/removebg', authHeader: 'X-Api-Key' };
+        const body = Buffer.from(`--${boundary}--\r\n`);
+        const req = https.request({
+            hostname: options.hostname,
+            path: options.path,
+            method: 'POST',
+            headers: {
+                [options.authHeader]: apiKey,
+                'Content-Type': `multipart/form-data; boundary=${boundary}`,
+                'Content-Length': body.length
+            },
+            timeout: 9000
+        }, (res) => {
+            let responseBody = '';
+            res.on('data', chunk => { responseBody += chunk.toString(); if (responseBody.length > 1200) responseBody = responseBody.slice(0, 1200); });
+            res.on('end', () => {
+                if (res.statusCode === 400) return resolve({ provider, state: 'valid', message: 'Authentification acceptée ; image manquante attendue, aucun détourage lancé.' });
+                if (res.statusCode === 402) return resolve({ provider, state: 'valid_no_credits', message: 'Clé reconnue, mais le compte n’a plus de crédits disponibles.' });
+                if (res.statusCode === 401 || res.statusCode === 403) return resolve({ provider, state: 'invalid', message: `Clé refusée (HTTP ${res.statusCode}).` });
+                if (res.statusCode === 429) return resolve({ provider, state: 'unknown', message: 'Limite de requêtes atteinte ; validation impossible pour le moment.' });
+                resolve({ provider, state: 'unknown', message: `Réponse inattendue HTTP ${res.statusCode}: ${responseBody.replaceAll(apiKey, '[clé masquée]').slice(0, 180)}` });
+            });
+        });
+        req.on('timeout', () => { req.destroy(new Error('Délai de connexion dépassé.')); });
+        req.on('error', err => resolve({ provider, state: 'unknown', message: err.message }));
+        req.end(body);
+    });
+}
+
+async function testBackgroundRemovalApiKey(apiKey) {
+    const key = String(apiKey || '').trim();
+    if (!key) return { success: false, state: 'error', error: 'Aucune clé Clipdrop / Remove.bg renseignée.' };
+    const results = await Promise.all([
+        probeRemovalProvider('Clipdrop', key),
+        probeRemovalProvider('Remove.bg', key)
+    ]);
+    const valid = results.find(result => result.state === 'valid');
+    if (valid) return { success: true, state: 'success', message: `Clé valide pour ${valid.provider}. Aucun fichier image envoyé, aucun crédit consommé.` };
+    const noCredits = results.find(result => result.state === 'valid_no_credits');
+    if (noCredits) return { success: false, state: 'error', message: `${noCredits.provider} reconnaît la clé, mais le compte est à court de crédits.` };
+    const unknown = results.find(result => result.state === 'unknown');
+    if (unknown && results.every(result => result.state !== 'invalid')) return { success: false, state: 'error', message: `${unknown.provider} : ${unknown.message}` };
+    if (unknown) return { success: false, state: 'error', message: `Aucune clé acceptée. ${results.map(result => `${result.provider}: ${result.message}`).join(' ')}` };
+    return { success: false, state: 'error', message: 'Clé refusée par Clipdrop et Remove.bg. Vérifie le fournisseur et recopie sa clé API.' };
+}
+
 // Exécution directe via CLI
 if (require.main === module) {
     const rawArgs = process.argv.slice(2);
@@ -344,4 +400,4 @@ if (require.main === module) {
         });
 }
 
-module.exports = { removeBackground, refineMatteAndDefringe };
+module.exports = { removeBackground, refineMatteAndDefringe, testBackgroundRemovalApiKey };
