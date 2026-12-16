@@ -157,10 +157,10 @@
                             <span class="sidebar-counter" id="navCounterAssets">0</span>
                         </a>
 
-                        <a href="#rendus" class="sidebar-nav-item" data-view="rendus" onclick="navigateView('rendus', event)" title="Rendus">
+                        <a href="#rendus" class="sidebar-nav-item" data-view="rendus" onclick="navigateView('rendus', event)" title="Vidéos">
                             <div class="sidebar-item-left">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m10 9 5 3-5 3z"></path></svg>
-                                <span>Rendus Vidéos</span>
+                                <span>Vidéos</span>
                             </div>
                         </a>
                     </nav>
@@ -349,19 +349,6 @@
                         <span class="stat-card-desc">Vidéos créées sur vos chaînes</span>
                     </div>
 
-                    <!-- CARD 3 : CRÉATION EN ATTENTE / VIDÉO NON TERMINÉE (REPRISE EN 1 CLIC) -->
-                    <div class="reseaux-latest-card" id="reseauxPendingCard">
-                        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-                            <div style="display: flex; align-items: center; gap: 8px;">
-                                <span class="stat-card-label" style="color: #ffffff; font-weight: 700; font-size: 11.5px;">Vidéo Non Terminée</span>
-                                <span id="badgePendingState" style="font-size: 9.5px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); padding: 2px 7px; border-radius: 4px; border: 1px solid rgba(245, 158, 11, 0.25);">Reprise Disponible</span>
-                            </div>
-                            <span id="labelPendingSub" style="font-size: 11px; color: var(--text-muted); font-style: italic;">Cliquez pour continuer la création</span>
-                        </div>
-                        <div id="reseauxLatestVideoContainer">
-                            <!-- Rendu dynamique par renderPendingOrInterruptedVideoCard() -->
-                        </div>
-                    </div>
                 </div>
 
                 <!-- CHANNELS FILTER BAR (PAR DÉFAUT SUR YOUTUBE COMME DEMANDÉ) -->
@@ -879,16 +866,23 @@
             <section id="viewRendus" class="view-panel">
                 <div class="renders-page">
                     <header class="renders-header">
-                        <div class="renders-brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4"></path><path d="M5 17v3h14v-3"></path></svg></div>
                         <div class="renders-heading">
-                            <h1>Rendus Vidéos</h1>
-                            <p>Retrouve et prévisualise les vidéos exportées depuis MarvidFlow.</p>
+                            <h1>Vidéos</h1>
+                            <p>Retrouve les créations en cours et les vidéos exportées.</p>
                         </div>
-                        <button class="renders-refresh" type="button" onclick="renderRendusView()" aria-label="Actualiser les rendus" title="Actualiser">
+                        <button class="renders-refresh" type="button" onclick="refreshVideosPage()" aria-label="Actualiser les vidéos" title="Actualiser">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9A7 7 0 0 1 18 6.5L20 12M4 12l2 5.5A7 7 0 0 0 18.4 15"></path></svg>
                             <span>Actualiser</span>
                         </button>
                     </header>
+                    <div class="videos-page-tabs" role="tablist" aria-label="Catégories de vidéos">
+                        <button type="button" id="videosTabInProgress" class="videos-page-tab active" role="tab" aria-selected="true" aria-controls="videosPaneInProgress" onclick="setVideosPageTab('in-progress')">Vidéos en cours <span id="videosInProgressCount">0</span></button>
+                        <button type="button" id="videosTabRenders" class="videos-page-tab" role="tab" aria-selected="false" aria-controls="videosPaneRenders" onclick="setVideosPageTab('renders')">Rendus vidéos</button>
+                    </div>
+                    <section id="videosPaneInProgress" class="videos-page-pane active" role="tabpanel" aria-labelledby="videosTabInProgress">
+                        <div id="videosInProgressGrid" class="videos-in-progress-list" aria-live="polite"></div>
+                    </section>
+                    <section id="videosPaneRenders" class="videos-page-pane" role="tabpanel" aria-labelledby="videosTabRenders" hidden>
                     <div class="renders-toolbar">
                         <label class="renders-search" for="rendusSearchInput">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
@@ -896,6 +890,7 @@
                         </label>
                     </div>
                     <div class="renders-grid" id="renderedVideosGrid" aria-live="polite"><div class="renders-state">Chargement des rendus…</div></div>
+                    </section>
                 </div>
             </section>
 
@@ -1232,7 +1227,38 @@
                     <span class="card-badge" id="apiStatusBadge">Sécurisé Local</span>
                 </div>
 
-                <div class="form-grid">
+                <div class="api-key-workspace">
+                    <div class="api-key-toolbar">
+                        <nav class="api-category-tabs" role="tablist" aria-label="Catégories de clés API">
+                            <button type="button" class="api-category-tab is-active" role="tab" aria-selected="true" data-api-category="ia">IA</button>
+                            <button type="button" class="api-category-tab" role="tab" aria-selected="false" data-api-category="voice">Voix</button>
+                            <button type="button" class="api-category-tab" role="tab" aria-selected="false" data-api-category="web">Web</button>
+                            <button type="button" class="api-category-tab" role="tab" aria-selected="false" data-api-category="media">Média</button>
+                            <button type="button" class="api-category-tab" role="tab" aria-selected="false" data-api-category="3d">3D</button>
+                        </nav>
+                        <button type="button" class="btn-secondary api-test-all-button" id="btnTestAllApis" onclick="testAllApiKeys()">Tester toutes les clés</button>
+                    </div>
+                    <div class="api-key-service-picker">
+                        <label class="form-label" for="apiServiceSelect">Service</label>
+                        <select id="apiServiceSelect" class="form-select"></select>
+                    </div>
+                    <div class="api-service-panel" id="apiServicePanel" aria-live="polite">
+                        <div class="api-service-fields" id="apiServiceFields"></div>
+                        <div class="api-service-actions">
+                            <button type="button" class="btn-secondary" id="btnTestSelectedApi" onclick="testSelectedApiService(this)">Tester</button>
+                            <span class="api-service-test-status" id="apiServiceTestStatus" role="status"></span>
+                        </div>
+                    </div>
+                    <section id="apiTestConsole" class="api-test-console" aria-label="Résultats des tests de clés API" aria-live="polite" style="display:none;">
+                        <div class="api-test-console-header">
+                            <div><span class="api-console-prompt">&gt;_</span><strong>Résultats des tests</strong><span class="api-test-auto-close">Fermeture automatique dans 30 s</span></div>
+                            <button type="button" class="api-test-console-close" onclick="clearApiTestPanel()" aria-label="Fermer les résultats des tests">Fermer</button>
+                        </div>
+                        <div id="apiTestConsoleLog" class="api-test-console-log"></div>
+                    </section>
+                </div>
+
+                <div class="form-grid api-key-source" aria-hidden="true">
 
                     <div class="api-category-heading">
                         <div><h3>Intelligence artificielle</h3><p>Clés utilisées par les modèles d’IA pour générer et traiter le contenu.</p></div>
@@ -1430,19 +1456,6 @@
                         </div>
                     </div>
                 
-                    <!-- BOUTON TEST UNIFIÉ DE TOUTES LES CLÉS -->
-                    <div style="grid-column: 1 / -1; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; align-items: center; gap: 12px;">
-                        <button type="button" class="btn-secondary" id="btnTestAllApis" onclick="testAllApiKeys()" style="background: transparent; border: 1px solid rgba(255, 255, 255, 0.2); color: #ffffff; padding: 9px 18px; border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 600; gap: 8px; display: inline-flex; align-items: center; cursor: pointer; transition: var(--transition-smooth);">
-                            <span>🔑</span> Tester toutes les clés API
-                        </button>
-                    </div>
-                    <section id="apiTestConsole" class="api-test-console" aria-label="Résultats des tests de clés API" aria-live="polite" style="display:none;">
-                        <div class="api-test-console-header">
-                            <div><span class="api-console-prompt">&gt;_</span><strong>Résultats des tests</strong><span class="api-test-auto-close">Fermeture automatique dans 30 s</span></div>
-                            <button type="button" class="api-test-console-close" onclick="clearApiTestPanel()" aria-label="Fermer les résultats des tests">Fermer</button>
-                        </div>
-                        <div id="apiTestConsoleLog" class="api-test-console-log"></div>
-                    </section>
                 </div>
             </section>
 
@@ -2463,31 +2476,35 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                 <div class="storyboard-page-head">
                     <div class="storyboard-topbar">
                         <button type="button" class="storyboard-back" onclick="switchView('create_video')">← Retour aux réglages</button>
-                        <span class="storyboard-eyebrow">Feuille de route · Avant la production</span>
                     </div>
                     <div class="storyboard-title-row">
                         <div>
                             <h1 id="roadmapProjectTitle">Storyboard de production</h1>
-                            <p id="roadmapProjectConcept">Vérifiez les scènes, les ressources et les choix de production avant le lancement.</p>
+                            <p id="roadmapProjectConcept"></p>
                         </div>
                         <div class="storyboard-actions">
-                            <button type="button" class="storyboard-action-button" onclick="copyRoadmapContent()">Copier la feuille de route</button>
+                            <button type="button" class="storyboard-action-button" onclick="copyRoadmapContent()">Copier</button>
                             <button type="button" class="storyboard-action-button" onclick="saveCurrentRoadmapChanges()">Enregistrer</button>
                         </div>
                     </div>
                 </div>
 
                 <div class="storyboard-meta-grid">
-                    <article class="storyboard-meta-card"><span>Format</span><strong id="roadmapMetaFormat">—</strong></article>
-                    <article class="storyboard-meta-card"><span>Durée estimée</span><strong id="roadmapMetaDuration">—</strong></article>
-                    <article class="storyboard-meta-card"><span>Style</span><strong id="roadmapMetaStyle">—</strong></article>
-                    <article class="storyboard-meta-card"><span>Fond</span><strong id="roadmapMetaBackground">—</strong></article>
+                    <div class="storyboard-setting-item"><span>Style</span><strong id="roadmapMetaStyle">—</strong></div>
+                    <div class="storyboard-setting-item"><span>Format · durée</span><strong id="roadmapMetaFormat">—</strong></div>
+                    <div class="storyboard-setting-item"><span>Fond</span><strong id="roadmapMetaBackground">—</strong></div>
+                    <div class="storyboard-setting-item"><span>Voix off</span><strong id="roadmapVoice">—</strong></div>
+                    <div class="storyboard-setting-item"><span>Musique</span><strong id="roadmapMusic">—</strong></div>
+                    <div class="storyboard-setting-item"><span>Sous-titres</span><strong id="roadmapSubtitles">—</strong></div>
+                    <div class="storyboard-setting-item"><span>Assets ajoutés</span><strong id="roadmapMetaAssets">—</strong></div>
+                    <div class="storyboard-setting-item"><span>Chaîne</span><strong id="roadmapMetaChannel">—</strong></div>
                 </div>
 
                 <div class="storyboard-content-grid">
                     <div class="storyboard-main-column">
                         <section class="storyboard-section storyboard-scenes-section">
-                            <div class="storyboard-section-heading"><div><span class="storyboard-eyebrow">Découpage</span><h2>Déroulé des scènes</h2></div><span class="storyboard-count">Plan de production</span></div>
+                            <div class="storyboard-section-heading"><h2>Parties de la vidéo</h2></div>
+                            <p id="roadmapStructureSummary" class="storyboard-muted storyboard-structure-summary"></p>
                             <div id="roadmapScenes" class="storyboard-scenes"></div>
                         </section>
                         <section class="storyboard-section storyboard-document-section">
@@ -2499,9 +2516,9 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                     </div>
                     <aside class="storyboard-side-column">
                         <section class="storyboard-section storyboard-inspector">
-                            <div class="storyboard-inspector-group"><span class="storyboard-eyebrow">Ressources</span><h2>Assets prévus</h2><div id="roadmapAssets" class="storyboard-detail-text">—</div></div>
-                            <div class="storyboard-inspector-group"><span class="storyboard-eyebrow">Son</span><h2>Production audio</h2><div class="storyboard-detail-row"><strong>Configuration</strong><span id="roadmapAudioSetup">—</span></div><div class="storyboard-detail-row"><strong>Voix off</strong><span id="roadmapVoice">—</span></div><div class="storyboard-detail-row"><strong>Sous-titres</strong><span id="roadmapSubtitles">—</span></div><div class="storyboard-detail-row"><strong>Musique</strong><span id="roadmapMusic">—</span></div></div>
-                            <div class="storyboard-inspector-group"><span class="storyboard-eyebrow">Réglages</span><h2>Personnalisation</h2><div id="roadmapPersonalization" class="storyboard-detail-text">—</div></div>
+                            <div class="storyboard-inspector-group"><h2>À utiliser</h2><div id="roadmapAssets" class="storyboard-detail-text">—</div></div>
+                            <div class="storyboard-inspector-group"><h2>Scripts et skills</h2><div id="roadmapSkills" class="storyboard-detail-text"></div><div id="roadmapScripts" class="storyboard-detail-text"></div></div>
+                            <div class="storyboard-inspector-group"><h2>Son</h2><div class="storyboard-detail-row"><strong>Voix off</strong><span id="roadmapVoiceDetail">—</span></div><div class="storyboard-detail-row"><strong>Musique</strong><span id="roadmapMusicDetail">—</span></div><div class="storyboard-detail-row"><strong>Effets</strong><span id="roadmapSfx">—</span></div></div>
                         </section>
                     </aside>
                 </div>
@@ -2910,28 +2927,23 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
 
     <!-- 9b. MODAL DE CONFIRMATION DE SUPPRESSION DE VIDÉO -->
     <div class="modal-overlay" id="deleteVideoConfirmModal" onclick="handleModalOutsideClick(event, 'deleteVideoConfirmModal')">
-        <div class="modal-dialog" style="max-width: 440px; background: #12141c; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; box-shadow: 0 25px 80px rgba(0,0,0,0.9); overflow: hidden;">
-            <div class="modal-header" style="padding: 16px 20px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: space-between;">
+        <div class="modal-dialog delete-video-dialog" style="max-width: 440px; background: #080808; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 12px; box-shadow: 0 25px 80px rgba(0,0,0,0.9); overflow: hidden;">
+            <div class="modal-header" style="padding: 16px 20px; border-bottom: 1px solid rgba(255, 255, 255, 0.14); display: flex; align-items: center; justify-content: space-between; background: #000;">
                 <div style="display: flex; align-items: center; gap: 10px;">
-                    <div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); display: flex; align-items: center; justify-content: center; color: #f87171;">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                    </div>
                     <h3 style="font-size: 15px; font-weight: 700; color: #ffffff; margin: 0;">Supprimer la vidéo</h3>
                 </div>
                 <button type="button" class="btn-modal-close" onclick="closeDeleteVideoConfirmModal()">✕</button>
             </div>
-            <div class="modal-body" style="padding: 20px; color: #d4d4d8; font-size: 13.5px; line-height: 1.5;">
+            <div class="modal-body" style="padding: 20px; color: #d4d4d8; font-size: 13.5px; line-height: 1.5; background: #080808;">
                 <p style="margin-bottom: 12px;">Êtes-vous sûr de vouloir supprimer définitivement cette vidéo de votre dashboard ?</p>
-                <div style="background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 10px 14px; display: flex; align-items: center; gap: 10px;">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px; color: #a1a1aa; flex-shrink: 0;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                <div style="background: #111; border: 1px solid #303030; border-radius: 7px; padding: 10px 14px; display: flex; align-items: center; gap: 10px;">
                     <span id="deleteVideoConfirmTitle" style="font-weight: 600; color: #ffffff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Titre de la vidéo</span>
                 </div>
-                <p style="margin-top: 12px; font-size: 12px; color: #71717a;">Cette action retirera le projet de votre espace de travail et de votre tableau de bord.</p>
+                <p style="margin-top: 12px; font-size: 12px; color: #929299;">Cette action retirera le projet de votre espace de travail et de votre tableau de bord.</p>
             </div>
-            <div class="modal-footer" style="padding: 14px 20px; background: rgba(0,0,0,0.25); border-top: 1px solid rgba(255, 255, 255, 0.08); display: flex; justify-content: flex-end; gap: 10px;">
-                <button type="button" class="btn-modal-cancel" onclick="closeDeleteVideoConfirmModal()" style="padding: 8px 16px; border-radius: 8px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #e4e4e7; font-weight: 600; cursor: pointer;">Annuler</button>
-                <button type="button" class="btn-modal-submit" onclick="executeDeleteCurrentVideo()" style="padding: 8px 18px; border-radius: 8px; background: #ef4444; border: 1px solid #dc2626; color: #ffffff; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <div class="modal-footer" style="padding: 14px 20px; background: #050505; border-top: 1px solid rgba(255, 255, 255, 0.14); display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" class="btn-modal-cancel" onclick="closeDeleteVideoConfirmModal()" style="padding: 8px 16px; border-radius: 7px; background: #111; border: 1px solid #454545; color: #e4e4e7; font-weight: 600; cursor: pointer;">Annuler</button>
+                <button type="button" class="btn-modal-submit" onclick="executeDeleteCurrentVideo()" style="padding: 8px 18px; border-radius: 7px; background: #f4f4f5; border: 1px solid #ffffff; color: #090909; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
                     <span>Supprimer définitivement</span>
                 </button>
             </div>

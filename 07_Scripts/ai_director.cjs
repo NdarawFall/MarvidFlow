@@ -21,6 +21,7 @@ const { ensureSfxCollection } = require('./fetch_sfx.cjs');
 const {
     normalizeText,
     loadCondensedRulesAndSkills,
+    loadRequestedSkillDirectives,
     loadProjectScriptCatalog,
     scanRelevantLocalAssets,
     performWebResearch,
@@ -95,7 +96,7 @@ const CONFIG_PATH = process.env.VIBE_USER_DATA
 // Helper pour charger les directives des skills de conception et physique 2D (condensé via video_context.cjs)
 function loadSkillsDirectives(prompt = '', customScript = '', payload = {}) {
     try {
-        return loadCondensedRulesAndSkills(prompt, customScript, payload);
+        return loadCondensedRulesAndSkills(prompt, customScript, payload, { includeSkills: false });
     } catch (e) {
         throw new Error(`Impossible de charger les règles et skills nécessaires à la création : ${e.message}`);
     }
@@ -601,6 +602,8 @@ async function generateSceneCodeWithGemini({
     preferredAi = null,
     onProviderFailure = null,
     videoTitle = '',
+    originalPrompt = '',
+    originalScript = '',
     requiresThreeD = false,
     allowLogos = false,
     repairFeedback = ''
@@ -626,7 +629,8 @@ CONTRAINTES TECHNIQUES STRICTES :
 5. DIRECTION VISUELLE : N'utilise pas une grille de cartes, un tableau de bord ou des panneaux arrondis comme composition par défaut. Chaque scène doit avoir une mise en page sur mesure pour son idée (typo cinétique, composition éditoriale, schéma, objet 3D, illustration vectorielle, plein cadre, etc.). Les cartes sont réservées aux contenus qui décrivent réellement des éléments comparables.
 6. MARQUES : ${allowLogos ? 'Un logo est autorisé uniquement pour la marque explicitement demandée et le fichier exact fourni.' : 'Aucun logo, badge de marque ou logo final : le brief ne demande pas de marque.'}
 7. 3D : ${requiresThreeD ? 'La scène fait partie d’une vidéo explicitement 3D. Le sujet 3D doit être l’élément visuel principal. Pas de photo, capture d’écran, image générique, carte d’interface, logo ni scène composée seulement de texte. Le canevas Three.js réservé sera rendu par le moteur ; ne le masque pas avec un panneau opaque.' : 'N’annonce pas une scène comme 3D si aucun véritable objet 3D n’est présent.'}
-8. AUDIO & TIMELINE :
+8. CADRE — GARDE-FOU BLOQUANT : Toute information, tout sujet, logo et texte essentiel doit rester dans la zone sûre de ${format} (${width}x${height}) pendant toute l’animation. Marges minimales: 16:9 = 80 px côtés, 60 px haut, 70 px bas; 9:16 = 80 px côtés, 140 px haut, 180 px bas; 1:1 = 80 px. Marque les éléments critiques avec data-mf-safe="true". Aucun élément critique ne doit être coupé ni se chevaucher. Un débordement décoratif doit porter data-mf-bleed="true" et ne peut contenir aucun élément essentiel. Les skills de composition et caméra sont des contraintes de production obligatoires.
+9. AUDIO & TIMELINE :
    - Début à ${scenePlan.timeStart}s (${isFirstScene ? 'visible dès t=0s' : `tl.set('#scene_${sceneIndex}', { display: 'flex', visibility: 'visible', opacity: 0 }, ${scenePlan.timeStart})`}).
    - Sortie à ${scenePlan.timeEnd}s avec transition "${transitionType}" (${sceneIndex < totalScenes ? `puis tl.set('#scene_${sceneIndex}', { display: 'none', visibility: 'hidden', pointerEvents: 'none' }, ${scenePlan.timeEnd})` : 'et fondu final doux'}).
    - NE JAMAIS redéclarer \`const tl =\` ou \`let tl =\` (la timeline maîtresse \`tl\` existe déjà).
@@ -639,12 +643,19 @@ Réponds UNIQUEMENT par un objet JSON valide avec ces 3 champs :
   "gsapTimelineCode": "..."
 }`;
 
-    const userPrompt = `Génère le code complet de la Scène ${sceneIndex}/${totalScenes} :
+    const userPrompt = `Génère le code de production du moment ${sceneIndex}/${totalScenes} :
 - Type / Format visuel : ${scenePlan.visualFormat || scenePlan.type || 'Séquence cinématique'}
 - Tranche horaire : ${scenePlan.timeStart}s à ${scenePlan.timeEnd}s (Durée : ${(scenePlan.timeEnd - scenePlan.timeStart).toFixed(1)}s)
 ${hasVoice && scenePlan.voiceLine ? `- Voix off correspondante : "${scenePlan.voiceLine}"` : '- Mode sans voix off (narration 100% visuelle et typographique)'}
 - Texte court à l'écran (optionnel, max 3-6 mots) : "${scenePlan.headline || ''}"
 - Concept & mise en scène détaillée : "${scenePlan.concept || ''}"
+- Brief initial (contrainte de fidélité) : ${originalPrompt || videoTitle}
+${originalScript ? `- Script fourni par l’utilisateur (ne pas paraphraser ni contredire) : "${originalScript}"` : ''}
+${scenePlan.purpose ? `- Intention narrative : ${scenePlan.purpose}` : ''}
+${scenePlan.visualTreatment ? `- Direction visuelle du moment : ${scenePlan.visualTreatment}` : ''}
+${scenePlan.productionContext ? `- Structure globale du storyboard : ${scenePlan.productionContext}` : ''}
+${scenePlan.previousSummary ? `- Moment précédent (continuité sans répéter sa composition) : ${scenePlan.previousSummary}` : ''}
+${scenePlan.nextSummary ? `- Moment suivant : ${scenePlan.nextSummary}` : ''}
 - Scripts du projet prévus au storyboard : ${requiredScripts.map(script => `${script.file} (${script.description}) — ${script.reason || 'rôle indiqué dans le storyboard'}`).join('; ') || 'aucun script spécialisé retenu'}
 - Transition de sortie : ${transitionType} sur ${transitionTrigger}
 - Mouvement caméra : ${cameraCue ? `intention de cette scène : ${cameraCue}.` : 'choisis selon le récit : push-in ou dézoom uniquement s’il clarifie, révèle ou souligne une information ; sinon garde le cadrage stable et anime seulement les éléments nécessaires.'} Le mouvement doit rester doux, motivé et animé sur la timeline maîtresse GSAP ; aucune obligation de mouvement pour chaque scène.
@@ -689,7 +700,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         if (!resumedCheckpoint) throw new Error('Reprise impossible : checkpoint introuvable ou illisible. Le fichier sauvegardé n’a pas été modifié.');
         if (resumedCheckpoint.payload) payload = { ...resumedCheckpoint.payload, ...payload };
 
-        const checkpointHasPlan = Array.isArray(resumedCheckpoint.plan?.scenes) && resumedCheckpoint.plan.scenes.length > 0;
+        const checkpointHasPlan = Array.isArray(resumedCheckpoint.plan?.scenes) && resumedCheckpoint.plan.scenes.length > 0 || Array.isArray(resumedCheckpoint.plan?.moments) && resumedCheckpoint.plan.moments.length > 0;
         let restoredRoadmap = null;
         if (!checkpointHasPlan && payload.roadmapContent) {
             try { restoredRoadmap = parseRoadmapMarkdown(payload.roadmapContent); } catch (_) {}
@@ -877,11 +888,20 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     });
 
     const isResumeRun = Boolean(payload.resume);
+    if (isResumeRun) {
+        const totalScenes = Math.max(1, Array.isArray(checkpoint.plan?.scenes) ? checkpoint.plan.scenes.length : 1);
+        const doneScenes = Array.isArray(checkpoint.scenes) ? checkpoint.scenes.filter(scene => scene?.done).length : 0;
+        // Progression fondée sur les artefacts réellement persistés : une reprise
+        // ne peut jamais hériter d'un ancien 99/100 % avant l'audit final.
+        checkpoint.progress = Math.min(92, Math.max(8,
+            12 + (checkpoint.voice?.done ? 12 : 0) + (checkpoint.assets?.done ? 16 : 0) + Math.round(52 * doneScenes / totalScenes)
+        ));
+    }
     const logAndSaveStep = (stepId, phaseLabel, percent, logMsg, logType = 'info') => {
         checkpoint.status = 'processing';
         checkpoint.currentStep = stepId;
         checkpoint.phaseLabel = phaseLabel;
-        checkpoint.progress = isResumeRun ? Math.max(checkpoint.progress || 0, percent) : percent;
+        checkpoint.progress = isResumeRun ? Math.min(95, Math.max(checkpoint.progress || 0, percent)) : percent;
         checkpoint.steps = pipelineSteps;
         checkpoint.targetVideo = relVideoPath;
         checkpoint.fileName = finalFileName;
@@ -975,7 +995,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         if (researchBrief.hasResults && sourceCount > 0) {
             logAndSaveStep('step_init', 'Recherche web terminée', 14, `${sourceCount} source(s) intégrée(s) au brief : ${researchBrief.sources.join(', ')}.`, 'success');
         } else {
-            logAndSaveStep('step_init', 'Recherche web sans source vérifiable', 14, 'Aucun résultat exploitable n’a été confirmé ; les scènes ne doivent pas inventer de dates ni de chiffres.', 'warning');
+            logAndSaveStep('step_init', 'Recherche web sans source vérifiable', 14, 'La création continue sans source exploitable. Les scènes évitent seulement les chiffres, dates et faits précis non vérifiés.', 'warning');
         }
     }
 
@@ -999,7 +1019,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
                 throw new Error(`Le storyboard validé est illisible : ${rmErr.message}`);
             }
             if (!parsedRoadmap || !Array.isArray(parsedRoadmap.scenes) || parsedRoadmap.scenes.length === 0) {
-                throw new Error('Le storyboard validé ne contient aucune scène exploitable. Aucune autre histoire ne sera générée à sa place.');
+                throw new Error('Le storyboard validé ne contient aucun moment exploitable. Aucune autre histoire ne sera générée à sa place.');
             }
             const knownScripts = new Set(projectScriptCatalog.map(script => script.file));
             parsedRoadmap.requiredScripts = (parsedRoadmap.requiredScripts || []).filter(script => knownScripts.has(script.file));
@@ -1017,10 +1037,26 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
             ? 'La reprise est impossible : le checkpoint ne contient aucun plan de scènes ni storyboard validé. Retourne au formulaire et valide un nouveau storyboard.'
             : 'Aucun storyboard valide n’est disponible dans la demande de création. La vidéo n’a pas été lancée. Retourne au storyboard et valide ses scènes.');
     }
+    if (Array.isArray(plan.requiredSkills) && plan.requiredSkills.length) {
+        const routed = loadRequestedSkillDirectives(plan.requiredSkills);
+        if (routed.names.length) {
+            skillsDirectives += `\n\n=== SKILLS ROUTÉS PAR LE STORYBOARD — EXIGENCES OBLIGATOIRES ===\n${routed.text}`;
+            logAndSaveStep('step_init', 'Application des skills routés par le storyboard', 19, `Fichiers SKILL.md complets et guides Markdown liés chargés (${routed.text.length} caractères) : ${routed.names.join(', ')}`, 'info');
+        }
+    }
     const scriptDescriptions = new Map(projectScriptCatalog.map(script => [script.file, script.description]));
     plan.requiredScripts = (plan.requiredScripts || [])
         .filter(script => scriptDescriptions.has(script.file))
         .map(script => ({ ...script, description: scriptDescriptions.get(script.file) }));
+    const productionContext = `Organisation: ${plan.videoStructure?.type || 'progression selon le brief'}; raison: ${plan.videoStructure?.reason || plan.concept || ''}; gestion du script: ${plan.videoStructure?.script_handling || ''}`;
+    plan.scenes = plan.scenes.map((scene, index, all) => ({
+        ...scene,
+        purpose: plan.moments?.[index]?.purpose || scene.purpose || '',
+        visualTreatment: plan.moments?.[index]?.visualTreatment || scene.visualTreatment || '',
+        productionContext,
+        previousSummary: plan.moments?.[index - 1] ? `${plan.moments[index - 1].label}: ${plan.moments[index - 1].purpose}. ${plan.moments[index - 1].visualTreatment}` : '',
+        nextSummary: plan.moments?.[index + 1] ? `${plan.moments[index + 1].label}: ${plan.moments[index + 1].purpose}. ${plan.moments[index + 1].visualTreatment}` : ''
+    }));
 
     // =========================================================================
     // ÉTAPE 2 : GESTION DE LA VOIX OFF & CALAGE TIMELINE
@@ -1666,6 +1702,8 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
                         'warning'
                     ),
                     videoTitle: plan.title || payload.prompt,
+                    originalPrompt: prompt,
+                    originalScript: customScript,
                     requiresThreeD: needsThreeD,
                     allowLogos,
                     repairFeedback
@@ -2471,7 +2509,17 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         }, (checkErr, stdout, stderr) => {
             const report = [stdout, stderr].filter(Boolean).join('\n').trim();
             if (checkErr) {
-                logAndSaveStep('step_final', 'Contraste à corriger ou contrôle indisponible', 99,
+                // Le contrôle intervient après assemblage : sans diagnostic de scène
+                // fiable, invalider les scènes du checkpoint pour qu'une reprise les
+                // régénère au lieu de réassembler éternellement les mêmes défauts.
+                if (Array.isArray(checkpoint.scenes) && /cadre|zone sûre|contraste|validation 3d/i.test(report)) {
+                    checkpoint.scenes = checkpoint.scenes.map(scene => scene ? { ...scene, done: false } : scene);
+                    checkpoint.finalAuditFailedAt = new Date().toISOString();
+                    saveCheckpoint(checkpointPath, checkpoint);
+                    logAndSaveStep('step_final', 'Scènes invalidées pour correction à la reprise', 99,
+                        'Le contrôle a refusé le rendu. La reprise régénérera les scènes avant un nouvel assemblage.', 'warning');
+                }
+                logAndSaveStep('step_final', 'Validation visuelle refusée ou contrôle indisponible', 99,
                     report || `Le contrôle automatique n’a pas pu s’exécuter : ${checkErr.message}`, 'warning');
                 reject(new Error(`La validation finale a échoué : ${report || checkErr.message}. La création ne peut pas être déclarée terminée.`));
             } else {

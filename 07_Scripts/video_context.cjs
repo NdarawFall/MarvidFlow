@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const { fileURLToPath } = require('url');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
@@ -88,7 +89,7 @@ function condenseMarkdown(mdText, maxChars = 1400) {
  * 1. Charge et condense dynamiquement les règles et skills réels du projet
  * (Respecte les limites de tokens de Gemini, Groq et OpenRouter tout en gardant 100% des contraintes)
  */
-function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {}) {
+function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {}, options = { includeSkills: false }) {
     const text = normalizeText(`${prompt} ${customScript} ${payload.style || ''} ${payload.template || ''}`);
     const loadedSources = [];
     const sections = [];
@@ -112,6 +113,12 @@ function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {
 - BRIEF 3D : toute demande 3D exige de vrais objets Three.js visibles, un WebGLRenderer et une mise à jour liée à la timeline. Un titre, une carte HTML ou un canvas vide ne sont jamais une scène 3D.
 - ISOLATION DES SCÈNES & TIMELINE : #scene_1 visible à t=0s (JAMAIS !important sur #scene_1). Masquer les scènes terminées via tl.set('#scene_X', { visibility: 'hidden', opacity: 0, pointerEvents: 'none' }, tEnd). Ne JAMAIS redéclarer "const tl = ..." (tl est global).
 - CONTRAT STUDIO (<video> & audio) : Toute balise <video> doit avoir data-start, data-end, data-duration, muted, loop, playsinline, preload="auto" et ne pas utiliser display:none (préférer visibility:hidden). Ne pas appeler video.play() en mode iframe.`);
+
+    // Le storyboard ne reçoit que les règles produit et le catalogue descriptif.
+    // Les fichiers de skills sont chargés intégralement après leur sélection.
+    if (options.includeSkills === false) {
+        return { text: sections.join('\n\n'), loadedSources };
+    }
 
     // B. Skills de conception vidéo (Joseph Edit Skills + My_Skills)
     const josephPath = path.join(ROOT_DIR, '.agents', 'skills', 'Joseph_Edit_Skills', 'SKILL.md');
@@ -161,6 +168,83 @@ function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {
         text: sections.join('\n\n'),
         loadedSources
     };
+}
+
+function loadProjectSkillCatalog() {
+    const roots = [
+        { dir: path.join(ROOT_DIR, '.agents', 'skills', 'My_Skills'), prefix: '' },
+        { dir: path.join(ROOT_DIR, '.agents', 'skills', 'Joseph_Edit_Skills'), single: true, name: 'Joseph_Edit_Skills' }
+    ];
+    const catalog = [];
+    for (const root of roots) {
+        if (!fs.existsSync(root.dir)) continue;
+        const entries = root.single ? [{ name: root.name }] : fs.readdirSync(root.dir, { withFileTypes: true }).filter(entry => entry.isDirectory());
+        for (const entry of entries) {
+            const name = entry.name;
+            const file = path.join(root.dir, name, 'SKILL.md');
+            const skillFile = root.single ? path.join(root.dir, 'SKILL.md') : file;
+            if (!fs.existsSync(skillFile)) continue;
+            const source = fs.readFileSync(skillFile, 'utf8');
+            const description = source.match(/^description:\s*(.+)$/mi)?.[1]?.trim().replace(/^['"]|['"]$/g, '') || name;
+            catalog.push({ name, description });
+        }
+    }
+    return catalog.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function resolveProjectSkillFile(name) {
+    const candidates = [
+        path.join(ROOT_DIR, '.agents', 'skills', 'My_Skills', name, 'SKILL.md'),
+        path.join(ROOT_DIR, '.agents', 'skills', name, 'SKILL.md')
+    ];
+    return candidates.find(file => fs.existsSync(file)) || null;
+}
+
+function readSkillBundle(skillName) {
+    const entryFile = resolveProjectSkillFile(skillName);
+    if (!entryFile) throw new Error(`Le skill demandé par le storyboard n’existe pas : ${skillName}/SKILL.md`);
+    const skillRoot = path.dirname(entryFile);
+    const visited = new Set();
+    const documents = [];
+    const visit = file => {
+        const resolved = path.resolve(file);
+        if (visited.has(resolved) || !resolved.startsWith(path.resolve(skillRoot) + path.sep)) return;
+        visited.add(resolved);
+        const source = fs.readFileSync(resolved, 'utf8');
+        documents.push(`===== ${path.relative(skillRoot, resolved).replace(/\\/g, '/')} — TEXTE INTÉGRAL =====\n${source}`);
+        const links = [...source.matchAll(/\[[^\]]*\]\(([^)]+\.md)(?:#[^)]*)?\)/gi)];
+        for (const match of links) {
+            const linkPath = match[1].split(/[?#]/)[0];
+            if (!linkPath) continue;
+            let target;
+            try {
+                target = /^file:\/\//i.test(linkPath)
+                    ? fileURLToPath(new URL(linkPath))
+                    : (/^[a-z]+:/i.test(linkPath) ? null : path.resolve(path.dirname(resolved), decodeURIComponent(linkPath)));
+            } catch (_) { target = null; }
+            if (!target) continue;
+            target = path.resolve(target);
+            if (target.startsWith(path.resolve(skillRoot) + path.sep) && fs.existsSync(target) && fs.statSync(target).isFile()) visit(target);
+        }
+    };
+    visit(entryFile);
+    return documents.join('\n\n');
+}
+
+function loadRequestedSkillDirectives(skillNames = []) {
+    const names = [...new Set((Array.isArray(skillNames) ? skillNames : [])
+        .map(item => typeof item === 'string' ? item : item?.name || item?.skill)
+        .filter(name => typeof name === 'string' && name.trim())
+        .map(name => name.trim()))];
+    const allowedNames = new Set(loadProjectSkillCatalog().map(skill => skill.name));
+    const sections = [];
+    for (const name of names) {
+        if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error(`Nom de skill invalide dans le storyboard : ${name}`);
+        if (!allowedNames.has(name)) throw new Error(`Le skill ${name} n’est pas déclaré dans le catalogue de skills du projet.`);
+        const raw = readSkillBundle(name);
+        sections.push(`=== SKILL ROUTÉ ET À APPLIQUER : ${name} ===\n${raw}`);
+    }
+    return { names, text: sections.join('\n\n') };
 }
 
 /**
@@ -497,6 +581,9 @@ module.exports = {
     normalizeText,
     resolveAudioRequirements,
     loadCondensedRulesAndSkills,
+    loadProjectSkillCatalog,
+    loadRequestedSkillDirectives,
+    readSkillBundle,
     loadProjectScriptCatalog,
     scanRelevantLocalAssets,
     performWebResearch,

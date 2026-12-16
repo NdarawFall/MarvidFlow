@@ -89,7 +89,7 @@
                 'reseaux': 'Mes Réseaux',
                 'clients': 'Montage Clients',
                 'assets': 'Bibliothèque',
-                'rendus': 'Rendus Vidéos',
+                'rendus': 'Vidéos',
                 'help': 'Centre d’aide',
                 'create_video': 'Créer une vidéo',
                 'storyboard': 'Feuille de route',
@@ -128,7 +128,7 @@
                 if (viewName === 'settings') { if (typeof renderKomboListUI === 'function') renderKomboListUI(); if (typeof handleSettingsScroll === 'function') setTimeout(handleSettingsScroll, 60); }
                 if (viewName === 'clients') renderClientsView();
                 if (viewName === 'assets') renderAssetsView();
-                if (viewName === 'rendus') renderRendusView();
+                if (viewName === 'rendus') renderVideosPage();
             }
         }
 
@@ -893,46 +893,40 @@
             }
         }
 
-        // Rendu authentique d'une card vidéo : 
-        // - Si vidéo native (.mp4/.webm) : frame extrait nativement à 0.5s par le navigateur sans capture manuelle
-        // - Si composition HTML ou sans frame direct : affichage studio moderne épuré sans faux visuels inventés
-        // - Date et heure de dernière ouverture réelle (au lieu de "Récemment")
+        // Cartes de bibliothèque : elles ouvrent le montage dans le Studio,
+        // elles ne lancent jamais un aperçu vidéo dans le dashboard.
         function renderVideoCardHtml(v) {
-            const isVideoFile = v.videoPath && (v.videoPath.endsWith('.mp4') || v.videoPath.endsWith('.webm') || v.videoPath.endsWith('.mov'));
             const durationBadge = v.duration || '15s';
             const formatBadge = v.format || '16:9';
+            const isProcessing = v.status === 'processing';
+            const isRecoverable = !isProcessing && (v.canResume || ['interrupted', 'error', 'pending'].includes(v.status));
             
             // Calcul précis de la date et heure de dernière ouverture
             const lastOpenedTs = getVideoLastOpenedTimestamp(v);
             const dateBadge = formatVideoLastOpenedDateTime(lastOpenedTs);
 
-            let thumbContent = '';
-            if (isVideoFile) {
-                // Vrai frame tiré directement de la vidéo nativement par le navigateur
-                thumbContent = `<video src="${v.videoPath}#t=0.5" preload="metadata" muted playsinline style="width:100%; height:100%; object-fit:cover; pointer-events:none;"></video>`;
-            } else {
-                // Composition HTML ou projet studio : design épuré, pro, sans fausse image aléatoire
-                thumbContent = `
-                    <div style="width:100%; height:100%; background: radial-gradient(circle at 50% 35%, #181d28 0%, #0c0f16 70%, #06070a 100%); display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; overflow:hidden;">
-                        <div style="position: absolute; inset:0; opacity:0.04; background-image: linear-gradient(rgba(255,255,255,0.25) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.25) 1px, transparent 1px); background-size: 18px 18px;"></div>
-                        <div style="width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); display: flex; align-items: center; justify-content: center; margin-bottom: 8px; backdrop-filter: blur(8px);">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 18px; height: 18px; color: #d4d4d8; margin-left: 2px;"><polygon points="5 3 19 12 5 21 5 3" fill="currentColor"></polygon></svg>
-                        </div>
-                        <span style="font-size: 10.5px; font-weight: 700; color: #71717a; text-transform: uppercase; letter-spacing: 0.8px; font-family: 'JetBrains Mono', monospace;">${formatBadge}</span>
-                    </div>
-                `;
-            }
+            const cardState = isProcessing ? ' is-creation-processing' : (isRecoverable ? ' is-creation-recoverable' : '');
+            const studioPath = String(v.videoPath || '').replace(/^\.\.\//, '');
+            const clickAction = `openVideoInStudio('${escapeJs(studioPath)}', '${escapeJs(v.title)}')`;
 
             return `
-                <div class="project-card" onclick="openGrandVideoPlayer('${v.videoPath}', '${escapeJs(v.title)}', '${formatBadge}', '${durationBadge}')" title="Regarder ${escapeHtml(v.title)} • Dernière ouverture : ${dateBadge}">
+                <div class="project-card${cardState}" role="button" tabindex="0" onclick="${clickAction}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${clickAction}}" title="Ouvrir ${escapeHtml(v.title)} dans le Studio">
                     <div class="project-thumb">
-                        ${thumbContent}
-                        <div class="project-card-overlay"></div>
+                        ${isProcessing ? `<div class="project-processing-label">Vidéo en cours</div>` : ''}
+                        <span class="project-card-format">${formatBadge}</span>
+                        <div class="project-card-top-actions">
+                            <button type="button" class="project-card-menu-trigger" aria-label="Options de ${escapeHtml(v.title)}" title="Options" onclick="event.stopPropagation(); toggleDashboardVideoMenu(this)">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor"></circle><circle cx="19" cy="12" r="1.5" fill="currentColor"></circle></svg>
+                            </button>
+                            <div class="project-card-menu" role="menu">
+                                <button type="button" role="menuitem" onclick="event.stopPropagation(); deleteDashboardVideo('${escapeJs(studioPath)}', '${escapeJs(v.title)}')">Supprimer</button>
+                            </div>
+                        </div>
                         <div class="project-card-footer">
                             <div class="project-card-info-wrap">
                                 <div class="project-card-title">${escapeHtml(v.title)}</div>
                                 <div class="project-card-meta" title="Dernière ouverture : ${dateBadge}">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 11px; height: 11px; display: inline-block; opacity: 0.8; flex-shrink: 0;"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg><span>${dateBadge}</span> • <span>${formatBadge}</span>
+                                    <span>${dateBadge}</span> • <span>${isProcessing ? 'En cours' : (isRecoverable ? 'À reprendre' : formatBadge)}</span>
                                 </div>
                             </div>
                             <span class="project-duration-badge">${durationBadge}</span>
@@ -940,6 +934,41 @@
                     </div>
                 </div>
             `;
+        }
+
+        function openVideoInStudio(videoPath, title) {
+            if (!videoPath) return;
+            recordVideoOpened(videoPath, title);
+            window.location.href = `studio.html?video=${encodeURIComponent(videoPath)}`;
+        }
+
+        function toggleDashboardVideoMenu(trigger) {
+            if (!window.dashboardVideoMenuDismissBound) {
+                document.addEventListener('click', event => {
+                    if (!event.target.closest('.project-card-top-actions')) {
+                        document.querySelectorAll('.project-card-menu.is-open').forEach(openMenu => openMenu.classList.remove('is-open'));
+                    }
+                });
+                window.dashboardVideoMenuDismissBound = true;
+            }
+            const menu = trigger?.parentElement?.querySelector('.project-card-menu');
+            if (!menu) return;
+            const shouldOpen = !menu.classList.contains('is-open');
+            document.querySelectorAll('.project-card-menu.is-open').forEach(openMenu => openMenu.classList.remove('is-open'));
+            menu.classList.toggle('is-open', shouldOpen);
+            if (shouldOpen) {
+                const rect = trigger.getBoundingClientRect();
+                const menuWidth = menu.offsetWidth || 118;
+                const menuHeight = menu.offsetHeight || 40;
+                menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth))}px`;
+                menu.style.top = `${rect.bottom + menuHeight + 8 > window.innerHeight ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4}px`;
+            }
+        }
+
+        function deleteDashboardVideo(videoPath, title) {
+            document.querySelectorAll('.project-card-menu.is-open').forEach(openMenu => openMenu.classList.remove('is-open'));
+            currentPlayingVideo = { path: videoPath, title };
+            openDeleteVideoConfirmModal();
         }
 
         function renderDashboardProjects(customList) {
@@ -1097,9 +1126,8 @@
 
             if (badgeState) {
                 badgeState.textContent = v.status === 'processing' ? `En cours (${progressPct}%)` : 'Reprise Disponible';
-                badgeState.style.color = '#f59e0b';
-                badgeState.style.background = 'rgba(245, 158, 11, 0.14)';
-                badgeState.style.borderColor = 'rgba(245, 158, 11, 0.3)';
+                badgeState.classList.toggle('is-running', v.status === 'processing');
+                badgeState.classList.toggle('is-resumable', v.status !== 'processing');
             }
             if (labelSub) {
                 labelSub.textContent = 'Cliquez pour reprendre et finaliser la génération';
@@ -1110,21 +1138,17 @@
             const safeChanId = (v.channelId || '').replace(/'/g, "\\'");
 
             container.innerHTML = `
-                <div class="latest-channel-video-row" style="background: rgba(245, 158, 11, 0.04); border-color: rgba(245, 158, 11, 0.25);" onclick="resumeInterruptedVideo('${safeVidPath}', '${safeJobId}', '${safeChanId}')" title="Cliquez pour continuer la vidéo : ${escapeHtml(v.title)}">
-                    <div class="latest-channel-video-thumb" style="border-color: rgba(245, 158, 11, 0.35); background: #0b0e14;">
-                        <div style="width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; background: radial-gradient(circle at 50% 40%, rgba(245, 158, 11, 0.15) 0%, rgba(10, 13, 20, 0.95) 75%);">
-                            <div style="width:28px; height:28px; border-radius:50%; background:rgba(245, 158, 11, 0.2); border:1px solid #f59e0b; display:flex; align-items:center; justify-content:center; color:#f59e0b;">
-                                <svg viewBox="0 0 24 24" fill="currentColor" style="width: 13px; height: 13px; margin-left: 2px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                            </div>
-                            <span style="font-size:10px; font-weight:700; color:#f59e0b; font-family:monospace;">${progressPct}%</span>
-                        </div>
+                <div class="latest-channel-video-row pending-video-row" onclick="resumeInterruptedVideo('${safeVidPath}', '${safeJobId}', '${safeChanId}')" title="Cliquez pour continuer la vidéo : ${escapeHtml(v.title)}">
+                    <div class="latest-channel-video-thumb pending-video-thumb">
+                        <span>${v.status === 'processing' ? 'Vidéo en cours' : 'À reprendre'}</span>
+                        <div class="pending-thumb-progress"><i style="width:${progressPct}%"></i></div>
                         <span class="latest-format-tag">${formatBadge}</span>
                     </div>
                     <div class="latest-channel-video-content" style="flex:1;">
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
                             <div style="display:flex; align-items:center; gap:6px;">
-                                <span class="latest-channel-badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);">${escapeHtml(channelName)}</span>
-                                <span style="font-size:11px; color:#f59e0b; font-weight:600;">⚠️ Non terminée</span>
+                                <span class="latest-channel-badge">${escapeHtml(channelName)}</span>
+                                <span class="pending-video-state">${v.status === 'processing' ? 'En cours' : 'Non terminée'}</span>
                             </div>
                             <span style="font-size:11px; color:var(--text-muted); font-family:monospace;">Durée visée: ${durationBadge}</span>
                         </div>
@@ -1132,12 +1156,12 @@
                         
                         <!-- Barre de progression de la vidéo interrompue -->
                         <div style="width: 100%; background: rgba(255,255,255,0.06); height: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 6px;">
-                            <div style="width: ${progressPct}%; height: 100%; background: linear-gradient(90deg, #f59e0b, #ef4444); border-radius: 3px; transition: width 0.3s ease;"></div>
+                            <div style="width: ${progressPct}%; height: 100%; background: #e53945; border-radius: 3px; transition: width 0.3s ease;"></div>
                         </div>
 
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
                             <span style="font-size:11px; color:var(--text-muted);">${escapeHtml(phaseText)}</span>
-                            <button type="button" class="btn-play-latest" style="background: #f59e0b; color: #000000; font-weight: 700; border: none; padding: 4px 12px; border-radius: 5px;" onclick="event.stopPropagation(); resumeInterruptedVideo('${safeVidPath}', '${safeJobId}', '${safeChanId}')">
+                            <button type="button" class="btn-play-latest pending-video-action" onclick="event.stopPropagation(); resumeInterruptedVideo('${safeVidPath}', '${safeJobId}', '${safeChanId}')">
                                 <svg viewBox="0 0 24 24" fill="currentColor" style="width:11px; height:11px; margin-right:4px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                                 <span>Continuer la Vidéo</span>
                             </button>
@@ -1162,9 +1186,6 @@
             if (elTotalCh) elTotalCh.textContent = totalChannels;
             const elTotalVids = document.getElementById('statsTotalVideos');
             if (elTotalVids) elTotalVids.textContent = totalPublished;
-
-            // Rendu de la card 3 : Dernière vidéo créée pour un compte (double largeur)
-            renderLatestChannelVideoCard(channelVideos);
 
             const elYt = document.getElementById('pillCountYouTube');
             if (elYt) elYt.textContent = countYouTube;
@@ -2324,6 +2345,86 @@
 
         let renderedVideosCache = [];
         let renderedVideosQuery = '';
+        let activeVideosPageTab = 'in-progress';
+
+        function setVideosPageTab(tab) {
+            activeVideosPageTab = tab === 'renders' ? 'renders' : 'in-progress';
+            const isRenders = activeVideosPageTab === 'renders';
+            const inProgressButton = document.getElementById('videosTabInProgress');
+            const rendersButton = document.getElementById('videosTabRenders');
+            const inProgressPane = document.getElementById('videosPaneInProgress');
+            const rendersPane = document.getElementById('videosPaneRenders');
+            inProgressButton?.classList.toggle('active', !isRenders);
+            rendersButton?.classList.toggle('active', isRenders);
+            inProgressButton?.setAttribute('aria-selected', String(!isRenders));
+            rendersButton?.setAttribute('aria-selected', String(isRenders));
+            if (inProgressPane) { inProgressPane.hidden = isRenders; inProgressPane.classList.toggle('active', !isRenders); }
+            if (rendersPane) { rendersPane.hidden = !isRenders; rendersPane.classList.toggle('active', isRenders); }
+            if (isRenders) renderRendusView();
+            else renderVideosInProgress();
+        }
+
+        function renderVideosPage() {
+            setVideosPageTab(activeVideosPageTab);
+        }
+
+        function renderVideosInProgress() {
+            const grid = document.getElementById('videosInProgressGrid');
+            if (!grid) return;
+            const pending = (allVideosList || []).filter(video =>
+                video.status === 'processing' || video.status === 'interrupted' || video.status === 'error' ||
+                video.status === 'pending' || video.canResume === true ||
+                (typeof video.progress === 'number' && video.progress < 100 && video.status !== 'completed')
+            );
+            const count = document.getElementById('videosInProgressCount');
+            if (count) count.textContent = String(pending.length);
+            if (!pending.length) {
+                grid.innerHTML = '<div class="renders-state">Aucune vidéo en cours ou à reprendre.</div>';
+                return;
+            }
+            grid.innerHTML = pending.map(video => {
+                const path = String(video.videoPath || video.path || video.file || '').replace(/^(\.\.\/)+/, '').replace(/^\/+/, '');
+                const title = String(video.title || video.name || video.file || 'Vidéo sans titre').replace(/\.html$/i, '').replace(/_/g, ' ');
+                const processing = video.status === 'processing';
+                const progress = Math.max(0, Math.min(99, Number(video.progress) || 0));
+                const action = processing
+                    ? `openVideoProcess('${escapeJs(path)}', '${escapeJs(video.jobId || '')}', '${escapeJs(video.channelId || '')}')`
+                    : `resumeInterruptedVideo('${escapeJs(path)}', '${escapeJs(video.jobId || '')}', '${escapeJs(video.channelId || '')}')`;
+                return `<article class="video-progress-item" role="button" tabindex="0" onclick="${action}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${action}}">
+                    <div class="video-progress-main"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(video.phaseLabel || (processing ? 'Création en cours' : 'Création interrompue — reprise disponible'))}</p></div>
+                    <div class="video-progress-meta"><span>${processing ? 'En cours' : 'À reprendre'}</span><strong>${progress}%</strong></div>
+                    <div class="video-progress-track"><i style="width:${progress}%"></i></div>
+                </article>`;
+            }).join('');
+        }
+
+        function openVideoProcess(videoPath, jobId, channelId) {
+            const url = new URL('video_processus.html', window.location.href);
+            if (videoPath) url.searchParams.set('video', videoPath);
+            if (jobId) url.searchParams.set('jobId', jobId);
+            if (channelId) url.searchParams.set('channel', channelId);
+            window.location.href = url.toString();
+        }
+
+        async function refreshVideosPage() {
+            try {
+                const response = await fetch('/api/files?t=' + Date.now(), { cache: 'no-store' });
+                if (!response.ok) throw new Error('Actualisation impossible');
+                const data = await response.json();
+                if (Array.isArray(data.videos)) {
+                    allVideosList = data.videos.map(video => ({
+                        ...video,
+                        title: video.title || String(video.name || video.file || 'Vidéo').replace(/\.html$/i, '').replace(/_/g, ' '),
+                        videoPath: video.path || video.videoPath || video.file
+                    }));
+                    try { localStorage.setItem(SNAPSHOT_KEY_VIDEOS, JSON.stringify(allVideosList)); } catch (_) {}
+                }
+                if (activeVideosPageTab === 'renders') await renderRendusView();
+                else renderVideosInProgress();
+            } catch (error) {
+                showToast(error.message || 'Impossible d’actualiser la liste', '');
+            }
+        }
 
         async function renderRendusView() {
             const grid = document.getElementById('renderedVideosGrid');
@@ -6379,29 +6480,58 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             };
             put('roadmapProjectTitle', field('Titre du Projet'), 'Storyboard de production');
             put('roadmapProjectConcept', field('Concept & Vision'), 'Vérifiez les scènes, les ressources et les choix de production avant le lancement.');
-            put('roadmapMetaFormat', field('Format & Ratio'), payload.format);
-            put('roadmapMetaDuration', field('Durée Totale Estimée'), payload.duration ? payload.duration + ' s' : '—');
+            put('roadmapMetaFormat', [field('Format & Ratio') || payload.format, field('Durée Totale Estimée') || (payload.duration ? payload.duration + ' s' : '')].filter(Boolean).join(' · '));
             put('roadmapMetaStyle', field('Style / Template') || payload.style || payload.template, '—');
             put('roadmapMetaBackground', field('Arrière-plan & Fond Vidéo'), 'Selon la configuration');
-            put('roadmapAudioSetup', field('Configuration Audio') || payload.audioSetup, '—');
-            put('roadmapVoice', field('Voix Off'), payload.audioSetup === 'none' || payload.audioSetup === 'music_only' ? 'Désactivée' : 'Selon les réglages');
+            const voiceEnabled = ['voice_only', 'full_mix'].includes(payload.audioSetup) && !/désactivée/i.test(field('Voix Off'));
+            const voiceSummary = payload.hasUserVoice && payload.voiceover
+                ? `Fichier · ${payload.voiceover}`
+                : voiceEnabled ? `IA · ${(payload.voiceEngine || payload.voiceSource || 'edge').toUpperCase()}${payload.voiceId ? ` · ${payload.voiceId}` : ''}` : 'Désactivée';
+            put('roadmapVoice', voiceSummary, 'Désactivée');
+            put('roadmapVoiceDetail', voiceSummary, 'Désactivée');
             put('roadmapSubtitles', field('Sous-titres'), payload.subtitles ? 'Activés' : 'Désactivés');
-            put('roadmapMusic', field('Musique'), 'Voir le document complet');
-            put('roadmapPersonalization', [
-                payload.channelBrandKit && payload.channelBrandKit.name ? 'Chaîne : ' + payload.channelBrandKit.name : (payload.channelId ? 'Chaîne : ' + payload.channelId : ''),
-                payload.style || payload.template ? 'Style : ' + (payload.style || payload.template) : '',
-                payload.backgroundType ? 'Fond : ' + payload.backgroundType : '',
-                payload.format ? 'Format : ' + payload.format : ''
-            ].filter(Boolean).join(' · '), 'Réglages du formulaire conservés pour cette création.');
+            const musicEnabled = ['music_only', 'full_mix'].includes(payload.audioSetup);
+            const musicSummary = payload.hasUserMusic && payload.music ? `Fichier · ${payload.music}` : musicEnabled ? 'Musique générée pour la vidéo' : 'Désactivée';
+            put('roadmapMusic', musicSummary, 'Désactivée');
+            put('roadmapMusicDetail', musicSummary, 'Désactivée');
+            const uploaded = Array.isArray(payload.userUploadedAssets) ? payload.userUploadedAssets : [];
+            const categories = new Map();
+            uploaded.forEach(asset => {
+                const raw = String(asset.category || asset.type || '').toLowerCase();
+                const label = /voix|voice/.test(raw) ? 'voix off' : /musique|music/.test(raw) ? 'musiques' : /image|illustration|photo/.test(raw) ? 'images' : /video|vidéo/.test(raw) ? 'vidéos' : /sfx|son|audio/.test(raw) ? 'sons' : raw || 'autres';
+                categories.set(label, (categories.get(label) || 0) + 1);
+            });
+            const uploadedSummary = [...categories].map(([label, count]) => `${count} ${label}`).join(' · ') || 'Aucun';
+            put('roadmapMetaAssets', uploadedSummary);
+            put('roadmapMetaChannel', payload.channelBrandKit?.name || payload.channelId || 'Autonome');
+            const structureStart = content.indexOf('* **Organisation** :');
+            const structureEnd = content.indexOf('\n', structureStart);
+            const structureLine = structureStart >= 0 ? clean(content.slice(structureStart, structureEnd)) : '';
+            const structureReasonStart = content.indexOf('* **Pourquoi cette structure** :');
+            const structureReasonEnd = content.indexOf('\n', structureReasonStart);
+            const structureReason = structureReasonStart >= 0 ? clean(content.slice(structureReasonStart, structureReasonEnd)) : '';
+            put('roadmapStructureSummary', [structureLine, structureReason].filter(Boolean).join(' · '), 'La structure suit le prompt et le script fourni.');
 
             const startAssets = content.indexOf('## 🖼️ 4.');
             const endAssets = content.indexOf('## 🧰 5.', startAssets);
             put('roadmapAssets', startAssets >= 0 ? clean(content.slice(startAssets, endAssets < 0 ? undefined : endAssets)) : '', 'Aucun inventaire d’assets présent dans la feuille de route.');
 
+            const sectionText = heading => {
+                const start = content.indexOf(heading);
+                if (start < 0) return '';
+                const next = content.indexOf('\n## ', start + heading.length);
+                return clean(content.slice(start + heading.length, next < 0 ? undefined : next));
+            };
+            put('roadmapSkills', sectionText('## 🧭 6. Skills routés et garde-fous obligatoires'), 'Skills de base appliqués par le moteur de production.');
+            put('roadmapScripts', sectionText('## 🧰 5. Scripts du projet à mobiliser'), 'Aucun script spécialisé prévu.');
+            const soundLines = sectionText('## 🔊 8. Conception Sonore').split('\n').filter(Boolean);
+            const sfxLine = soundLines.find(line => /Effets Sonores \(SFX\)/i.test(line)) || '';
+            put('roadmapSfx', clean(sfxLine.replace(/^[-*]\s*/, '').replace(/\*\*Effets Sonores \(SFX\)\*\*\s*:\s*/i, '')), 'Aucun');
+
             const list = document.getElementById('roadmapScenes');
             if (!list) return;
             list.replaceChildren();
-            const tableStart = lines.findIndex(line => line.startsWith('| N° |'));
+            const tableStart = lines.findIndex(line => line.startsWith('| Moment |') || line.startsWith('| N° |'));
             if (tableStart < 0) {
                 const empty = document.createElement('p');
                 empty.className = 'storyboard-empty';
@@ -6413,18 +6543,33 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 const cells = lines[i].split('|').slice(1, -1).map(clean);
                 if (cells.length < 6) continue;
                 const card = document.createElement('article');
-                card.className = 'storyboard-scene-card';
+                card.className = 'storyboard-part';
                 const meta = document.createElement('div');
-                meta.className = 'storyboard-scene-meta';
-                meta.textContent = 'Scène ' + cells[0] + ' · ' + cells[1] + ' · ' + cells[2];
+                meta.className = 'storyboard-part-meta';
+                const isMoment = lines[tableStart].startsWith('| Moment |');
+                meta.textContent = isMoment ? [cells[1], cells[2]].filter(Boolean).join(' · ') : 'Scène ' + cells[0] + ' · ' + cells[1] + ' · ' + cells[2];
                 const heading = document.createElement('h3');
-                heading.textContent = cells[3];
-                const description = document.createElement('p');
-                description.textContent = cells[4];
-                const motion = document.createElement('p');
-                motion.className = 'storyboard-scene-motion';
-                motion.textContent = 'Animation : ' + cells[5];
-                card.append(meta, heading, description, motion);
+                heading.textContent = isMoment ? cells[0].replace(/^M\d+\s*·\s*/i, '') : cells[3];
+                card.append(meta, heading);
+                const addDetail = (label, value, className = '') => {
+                    if (!value || value === '—') return;
+                    const row = document.createElement('p');
+                    if (className) row.className = className;
+                    const name = document.createElement('strong');
+                    name.textContent = label;
+                    const text = document.createElement('span');
+                    text.textContent = value;
+                    row.append(name, text);
+                    card.appendChild(row);
+                };
+                if (isMoment) {
+                    addDetail(voiceEnabled ? 'Narration' : 'Contenu', cells[3]);
+                    addDetail('Visuel', cells[4]);
+                    addDetail('Raccord', cells[5], 'storyboard-part-transition');
+                } else {
+                    addDetail(voiceEnabled ? 'Narration / visuel' : 'Contenu visuel', cells[4]);
+                    addDetail('Animation', cells[5], 'storyboard-part-transition');
+                }
                 list.appendChild(card);
             }
         }
@@ -7220,9 +7365,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                         if (btnEl) btnEl.innerHTML = '<span style="color:#a1a1aa;">Échec</span>';
                     }
                 }
+                return Boolean(data.success);
             } catch (e) {
                 if (typeof showToast === 'function') showToast(`Erreur test ${providerId}: ${e.message}`, 'error');
                 if (btnEl) btnEl.innerHTML = '<span style="color:#a1a1aa;">Erreur</span>';
+                return false;
             } finally {
                 setTimeout(() => {
                     if (btnEl) {
@@ -8224,7 +8371,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
       const btn = document.getElementById('btnTestAllApis');
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = '<span>🔑</span> Tester toutes les clés API';
+        btn.textContent = 'Tester toutes les clés';
       }
     }
 
@@ -8270,8 +8417,8 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
       return { entry, state, message };
     }
 
-    async function testAllApiKeys() {
-      const btn = document.getElementById('btnTestAllApis');
+    async function testAllApiKeys(onlyFieldId = null, triggerButton = null) {
+      const btn = triggerButton || document.getElementById('btnTestAllApis');
       const panel = document.getElementById('apiTestConsole');
       const log = document.getElementById('apiTestConsoleLog');
       if (!panel || !log) return;
@@ -8284,6 +8431,24 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
       const tests = [
         { label: 'Google AI Studio · Gemini', fieldId: 'apiKeyGoogle', test: async key => getApiTestResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`), key) },
+        { label: 'AgentRouter', fieldId: 'apiKeyAgentrouter', test: async key => {
+          const response = await fetch('/api/ai/agentrouter-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: key }) });
+          const data = await response.json().catch(() => ({}));
+          return response.ok && data.success && Array.isArray(data.models) && data.models.length
+            ? { state: 'success', message: `${data.models.length} modèle(s) ont répondu.` }
+            : { state: 'error', message: data.error || `Le serveur local a renvoyé HTTP ${response.status}.` };
+        } },
+        { label: 'Cloudflare Workers AI', fieldId: 'cloudflareApiToken', test: async key => {
+          const item = currentKomboOrder.find(entry => entry.id === 'cloudflare');
+          const response = await fetch('/api/ai/test-provider', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+            provider: 'cloudflare', model: item?.model || '@cf/meta/llama-3.1-8b-instruct', apiKey: key,
+            accountId: document.getElementById('cloudflareAccountId')?.value || ''
+          }) });
+          const data = await response.json().catch(() => ({}));
+          return response.ok && data.success
+            ? { state: 'success', message: `Connexion réussie (${data.latencyMs} ms).` }
+            : { state: 'error', message: data.error || `Le serveur local a renvoyé HTTP ${response.status}.` };
+        } },
         { label: 'Tavily · Recherche web', fieldId: 'apiKeyTavily', test: async key => {
           const response = await fetch('/api/research/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
           const data = await response.json().catch(() => ({}));
@@ -8320,9 +8485,10 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         } },
         { label: 'Sketchfab · Modèles 3D', fieldId: 'apiKeySketchfab', test: async key => getApiTestResponse(await fetch('https://api.sketchfab.com/v3/me', { headers: { Authorization: `Token ${key}` } }), key) }
       ];
+      const selectedTests = onlyFieldId ? tests.filter(test => test.fieldId === onlyFieldId) : tests;
 
       try {
-        for (const test of tests) {
+        for (const test of selectedTests) {
           if (runId !== apiTestConsoleRunId || currentView !== 'settings') return;
           const field = document.getElementById(test.fieldId);
           if (!field) continue;
@@ -8355,7 +8521,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         if (runId === apiTestConsoleRunId) {
           if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<span>🔑</span> Tester toutes les clés API';
+            btn.textContent = onlyFieldId ? 'Tester' : 'Tester toutes les clés';
           }
           apiTestConsoleTimer = setTimeout(clearApiTestPanel, 30000);
         }
@@ -8363,6 +8529,99 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
     }
 
     window.addEventListener('pagehide', clearApiTestPanel, { once: true });
+
+    const apiServiceCatalog = [
+      { id: 'gemini', category: 'ia', label: 'Google Gemini', fields: ['apiKeyGoogle'] },
+      { id: 'groq', category: 'ia', label: 'Groq', fields: ['apiKeyGroq'] },
+      { id: 'openrouter', category: 'ia', label: 'OpenRouter', fields: ['apiKeyOpenrouter'] },
+      { id: 'agentrouter', category: 'ia', label: 'AgentRouter', fields: ['apiKeyAgentrouter'] },
+      { id: 'cloudflare', category: 'ia', label: 'Cloudflare Workers AI', fields: ['cloudflareAccountId', 'cloudflareApiToken'] },
+      { id: 'elevenlabs', category: 'voice', label: 'ElevenLabs', fields: ['apiKeyElevenlabs'] },
+      { id: 'tavily', category: 'web', label: 'Tavily', fields: ['apiKeyTavily'] },
+      { id: 'pixabay', category: 'media', label: 'Pixabay', fields: ['apiKeyPixabay'] },
+      { id: 'coverr', category: 'media', label: 'Coverr', fields: ['apiKeyCoverr'] },
+      { id: 'brandfetch', category: 'media', label: 'Brandfetch', fields: ['apiKeyBrandfetch'] },
+      { id: 'background-removal', category: 'media', label: 'Clipdrop / Remove.bg', fields: ['apiKeyBgRemove'] },
+      { id: 'sketchfab', category: '3d', label: 'Sketchfab', fields: ['apiKeySketchfab'] }
+    ];
+
+    function initializeApiKeyWorkspace() {
+      const workspace = document.querySelector('#sec-api .api-key-workspace');
+      const source = document.querySelector('#sec-api .api-key-source');
+      const selector = document.getElementById('apiServiceSelect');
+      const fieldsHost = document.getElementById('apiServiceFields');
+      const status = document.getElementById('apiServiceTestStatus');
+      if (!workspace || !source || !selector || !fieldsHost) return;
+
+      const panels = new Map();
+      apiServiceCatalog.forEach(service => {
+        const rows = service.fields.map(id => document.getElementById(id)?.closest('.form-row')).filter(Boolean);
+        if (!rows.length) return;
+        rows.forEach(row => row.classList.add('api-service-row'));
+        if (service.id === 'cloudflare') rows.forEach(row => row.classList.add('api-cloudflare-field'));
+        panels.set(service.id, { ...service, rows });
+      });
+      source.querySelectorAll('.api-category-heading').forEach(heading => heading.remove());
+      const oldPanel = document.getElementById('apiTestConsole');
+      if (oldPanel) workspace.appendChild(oldPanel);
+
+      const currentService = () => panels.get(selector.value);
+      const showService = () => {
+        const service = currentService();
+        fieldsHost.replaceChildren(...(service?.rows || []));
+        fieldsHost.dataset.service = service?.id || '';
+        if (status) status.textContent = '';
+      };
+      const setCategory = category => {
+        workspace.querySelectorAll('.api-category-tab').forEach(tab => {
+          const active = tab.dataset.apiCategory === category;
+          tab.classList.toggle('is-active', active);
+          tab.setAttribute('aria-selected', String(active));
+        });
+        const services = [...panels.values()].filter(service => service.category === category);
+        selector.replaceChildren(...services.map(service => new Option(service.label, service.id)));
+        showService();
+      };
+
+      workspace.querySelectorAll('.api-category-tab').forEach(tab => {
+        tab.addEventListener('click', () => setCategory(tab.dataset.apiCategory));
+      });
+      selector.addEventListener('change', showService);
+      setCategory('ia');
+    }
+    window.addEventListener('DOMContentLoaded', initializeApiKeyWorkspace, { once: true });
+
+    async function testSelectedApiService(button) {
+      const serviceId = document.getElementById('apiServiceSelect')?.value;
+      const service = apiServiceCatalog.find(item => item.id === serviceId);
+      const status = document.getElementById('apiServiceTestStatus');
+      if (!service) return;
+      if (serviceId === 'agentrouter') {
+        if (status) status.textContent = 'Test des modèles AgentRouter…';
+        if (button) { button.disabled = true; button.textContent = 'Test…'; }
+        try {
+          const ok = await loadAgentRouterModels(true);
+          if (status) status.textContent = ok ? 'Connexion réussie.' : 'Échec du test. Consulte le message affiché.';
+        } finally {
+          if (button) { button.disabled = false; button.textContent = 'Tester'; }
+        }
+        return;
+      }
+      if (serviceId === 'cloudflare') {
+        if (status) status.textContent = 'Test de Cloudflare Workers AI…';
+        const ok = await testProviderQuick('cloudflare', button);
+        if (status) status.textContent = ok ? 'Connexion réussie.' : 'Échec du test. Consulte le message affiché.';
+        return;
+      }
+      if (status) status.textContent = 'Test en cours…';
+      await testAllApiKeys(service.fields[0], button);
+      if (status) {
+        const result = document.querySelector('#apiTestConsoleLog .api-test-entry');
+        status.textContent = result?.classList.contains('is-success') ? 'Connexion réussie.'
+          : result?.classList.contains('is-skipped') ? 'Aucune clé renseignée.' : 'Échec du test. Consulte le résultat ci-dessous.';
+      }
+    }
+    window.testSelectedApiService = testSelectedApiService;
 
     // Grille rouge interactive au survol du card Studio
     (function initStudioCardGridHover() {

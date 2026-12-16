@@ -11,6 +11,7 @@
 > 4. **Organisation Stricte des Règles et des Skills** :
 >    - Le dossier `.agents/rules/` est **strictement réservé aux règles de gouvernance de l'IA** (6 fichiers maîtres consolidés).
 >    - Les skills et compétences spécialisées de l'agent résident dans `.agents/skills/` (dont `My_Skills/` pour les règles vidéo internes) et `00_Skills/`.
+>    - **Routage skills vidéo en deux passes** : les descriptions courtes du frontmatter `description` et les descriptions de scripts listées dans l'architecture servent uniquement à choisir les ressources adaptées au brief. Après sélection, le pipeline transmet le contenu intégral du `SKILL.md` et des guides Markdown locaux explicitement liés à l'IA qui réalise le storyboard et les scènes. Ne pas remplacer ces fichiers par un résumé tronqué dans les prompts de production.
 > 5. **Règle Stricte sur les Scripts Temporaires** :
 >    - **JAMAIS** de script temporaire/jetable dans `07_Scripts/` ni à la racine du projet ! Le dossier `07_Scripts/` est réservé aux scripts permanents du moteur.
 >    - Tout script temporaire/jetable pour des tests, manipulations ou contournements doit impérativement être créé dans le dossier `scratch/` ET être immédiatement supprimé après son exécution (aucun déchet résiduel).
@@ -161,6 +162,7 @@ heygen-new/
     ├── DESIGN_SYSTEM.md                  # Identité et règles UX/UI de l'interface MarvidFlow
     ├── images/                          # Captures d'écran officielles du studio (dashboard, studio, clients, assets, reseaux, create_video)
     ├── DOCUMENTATION_CREATION_VIDEO.md  # Guide complet de création vidéo
+    ├── VIDEO_CREATION_RESILIENCE_CHECKLIST.md # Continuité, checkpoints et reprise des générations vidéo
     └── MARVIDFLOW_AI_COACH_SKILL.md     # Master prompt / Skill IA pour le brainstorming externe
 ```
 

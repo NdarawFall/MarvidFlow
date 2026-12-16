@@ -59,6 +59,10 @@ async function checkContrast() {
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
         await page.waitForFunction(() => window.__timeline && typeof window.__timeline.seek === 'function', { timeout: 10000 });
 
+        const canvasFormat = await page.evaluate(() => window.VIDEO_CONFIG?.format || '16:9');
+        const viewportByFormat = canvasFormat === '9:16' ? { width: 1080, height: 1920 } : canvasFormat === '1:1' ? { width: 1080, height: 1080 } : { width: 1920, height: 1080 };
+        await page.setViewport(viewportByFormat);
+
         const visualRequirements = await page.evaluate(() => window.VIDEO_CONFIG?.visualRequirements || { requiresThreeD: false });
         if (visualRequirements.requiresThreeD) {
             for (const sceneId of visualRequirements.threeSceneIds || []) {
@@ -96,6 +100,44 @@ async function checkContrast() {
 
         const allIssues = [];
         let totalChecked = 0;
+
+        const segments = await page.evaluate(() => window.VIDEO_CONFIG?.segments || []);
+        const frameSamples = [...new Set(segments.flatMap(segment => {
+            const start = Number(segment.start || 0);
+            const end = Number(segment.end || start + Number(segment.duration || 0));
+            return [start + (end - start) * 0.3, start + (end - start) * 0.7].filter(t => end > start);
+        }).map(t => Number(t.toFixed(2))))];
+        const frameIssues = [];
+        const safeMargins = canvasFormat === '9:16' ? { left: 80, right: 80, top: 140, bottom: 180 }
+            : canvasFormat === '1:1' ? { left: 80, right: 80, top: 80, bottom: 80 }
+                : { left: 80, right: 80, top: 60, bottom: 70 };
+        for (const time of frameSamples) {
+            await page.evaluate(sec => window.__timeline.seek(sec), time);
+            await new Promise(r => setTimeout(r, 50));
+            const report = await page.evaluate(margins => {
+                const safe = { left: margins.left, top: margins.top, right: innerWidth - margins.right, bottom: innerHeight - margins.bottom };
+                const visible = element => {
+                    const style = getComputedStyle(element);
+                    const rect = element.getBoundingClientRect();
+                    return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0.15 && rect.width > 0 && rect.height > 0;
+                };
+                const candidates = [...document.querySelectorAll('body *')].filter(el => {
+                    const hasOwnText = [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+                    return hasOwnText || el.matches('img,video,[role="img"],[data-mf-safe="true"]');
+                });
+                return candidates.filter(visible).flatMap(el => {
+                    const rect = el.getBoundingClientRect();
+                    if (el.closest('[data-mf-bleed="true"]') || el.getAttribute('aria-hidden') === 'true') return [];
+                    if (rect.left >= safe.left && rect.top >= safe.top && rect.right <= safe.right && rect.bottom <= safe.bottom) return [];
+                    return [{ name: el.id || el.getAttribute('aria-label') || el.tagName.toLowerCase(), bounds: [rect.left, rect.top, rect.right, rect.bottom].map(v => Math.round(v)), safe }];
+                });
+            }, safeMargins);
+            frameIssues.push(...report.map(issue => ({ time, ...issue })));
+        }
+        if (frameIssues.length) {
+            throw new Error(`Contrôle du cadre refusé : ${frameIssues.slice(0, 8).map(issue => `t=${issue.time}s ${issue.name} [${issue.bounds.join(',')}] hors zone sûre`).join('; ')}. Gardes minimales ${canvasFormat}: côtés ${safeMargins.left}/${safeMargins.right}px, haut ${safeMargins.top}px, bas ${safeMargins.bottom}px. Corrige les scènes puis relance le contrôle.`);
+        }
+        console.log(`✅ CADRAGE VALIDÉ : ${frameSamples.length} points contrôlés dans le format ${canvasFormat} avec marges sûres.`);
 
         for (const t of sampleTimes) {
             await page.evaluate((sec) => { window.__timeline.seek(sec); }, t);

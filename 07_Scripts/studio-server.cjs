@@ -86,22 +86,31 @@ function resolveUserDataPath(relativePath) {
     return resolved;
 }
 
-function removeUnfinishedVideoDraft(relativePath) {
+function markVideoCreationInterrupted(relativePath, error) {
     try {
         const draftPath = resolveUserDataPath(relativePath);
-        if (!fs.existsSync(draftPath) || !fs.statSync(draftPath).isFile()) return;
-        const content = fs.readFileSync(draftPath, 'utf8');
         const checkpointPath = draftPath.replace(/\.html$/i, '') + '.checkpoint.json';
-        let checkpointCompleted = false;
+        let checkpoint = {};
         try {
-            const checkpoint = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
-            checkpointCompleted = checkpoint.status === 'completed' && Number(checkpoint.progress) === 100;
+            checkpoint = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
         } catch (_) {}
-        if (!checkpointCompleted || content.includes('STATUT TEMPORAIRE : CRÉATION EN COURS PAR L\'IA')) {
-            fs.unlinkSync(draftPath);
+        if (checkpoint.status === 'completed' && Number(checkpoint.progress) === 100) return;
+        checkpoint.status = 'interrupted';
+        checkpoint.canResume = Boolean(checkpoint.payload || checkpoint.plan);
+        checkpoint.progress = Math.min(95, Number(checkpoint.progress) || 5);
+        checkpoint.phaseLabel = 'Création interrompue — reprise disponible';
+        checkpoint.error = String(error?.message || error || 'Erreur inconnue');
+        checkpoint.lastUpdated = Date.now();
+        checkpoint.logs = Array.isArray(checkpoint.logs) ? checkpoint.logs : [];
+        checkpoint.logs.push({ time: new Date().toTimeString().split(' ')[0], text: `❌ Création interrompue : ${checkpoint.error}`, type: 'error' });
+        fs.mkdirSync(path.dirname(draftPath), { recursive: true });
+        fs.writeFileSync(checkpointPath, JSON.stringify(checkpoint, null, 2), 'utf8');
+        if (!fs.existsSync(draftPath)) {
+            const title = String(checkpoint.payload?.prompt || path.basename(draftPath, '.html')).replace(/[<>]/g, '').slice(0, 120);
+            fs.writeFileSync(draftPath, `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title></head><body><script>window.VIDEO_CONFIG={title:${JSON.stringify(title)},status:"interrupted",processUrl:${JSON.stringify(`video_processus.html?video=${relativePath}`)}};</script><p>Création interrompue. Reprenez-la depuis le Studio.</p></body></html>`, 'utf8');
         }
     } catch (e) {
-        console.warn('Nettoyage du brouillon vidéo impossible :', e.message);
+        console.warn('Sauvegarde de la reprise vidéo impossible :', e.message);
     }
 }
 
@@ -950,13 +959,21 @@ const server = http.createServer(async (req, res) => {
                     if (fs.existsSync(checkpointPath)) {
                         try {
                             const cp = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
+                            const live = Array.from(activeCreationJobs.values()).some(job => job.status === 'processing' && job.videoUrl === path.relative(USER_DATA_DIR, filePath).replace(/\\/g, '/'));
+                            if (cp.status === 'processing' && !live) {
+                                cp.status = 'interrupted';
+                                cp.canResume = Boolean(cp.payload || cp.plan);
+                                cp.phaseLabel = 'Application relancée — reprise disponible';
+                                cp.progress = Math.min(95, Number(cp.progress) || 5);
+                                cp.lastUpdated = Date.now();
+                                try { fs.writeFileSync(checkpointPath, JSON.stringify(cp, null, 2), 'utf8'); } catch (_) {}
+                            }
                             if (cp.status) status = cp.status;
                             if (cp.progress !== undefined) progress = cp.progress;
                             if (cp.phaseLabel) phaseLabel = cp.phaseLabel;
                             if (cp.currentStep) currentStep = cp.currentStep;
-                            if (status === 'processing' || status === 'interrupted' || cp.canResume) {
+                            if (status === 'processing' || status === 'interrupted' || status === 'error' || cp.canResume) {
                                 canResume = true;
-                                if (status === 'completed') status = 'interrupted';
                             }
                         } catch (e) {}
                     }
@@ -1700,7 +1717,7 @@ const server = http.createServer(async (req, res) => {
                     let sceneCount = 0;
                     try {
                         const parsed = require('./roadmap_generator.cjs').parseRoadmapMarkdown(data.roadmapContent);
-                        sceneCount = Array.isArray(parsed?.scenes) ? parsed.scenes.length : 0;
+                        sceneCount = Math.max(Array.isArray(parsed?.scenes) ? parsed.scenes.length : 0, Array.isArray(parsed?.moments) ? parsed.moments.length : 0);
                     } catch (_) {}
                     if (sceneCount < 1) {
                         res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -1783,7 +1800,7 @@ const server = http.createServer(async (req, res) => {
                     } catch (pipelineErr) {
                         setVideoProcessLock(false, 'creation');
                         console.error('[AiVideoPipeline Error]:', pipelineErr);
-                        removeUnfinishedVideoDraft(jobState.videoUrl);
+                        markVideoCreationInterrupted(jobState.videoUrl, pipelineErr);
                         jobState.status = 'error';
                         jobState.error = pipelineErr.message;
                         jobState.logs.push({
@@ -1824,11 +1841,21 @@ const server = http.createServer(async (req, res) => {
 
                 const fullDisk = resolveUserDataPath(videoTarget);
                 const checkpointPath = fullDisk.replace(/\.html$/i, '') + '.checkpoint.json';
+                const normalizedTarget = path.relative(USER_DATA_DIR, fullDisk).replace(/\\/g, '/');
+                const existingJob = Array.from(activeCreationJobs.values()).find(job => job.status === 'processing' && job.videoUrl === normalizedTarget);
+                if (existingJob) {
+                    res.writeHead(409, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                    return res.end(JSON.stringify({ error: 'Cette vidéo est déjà en cours de création.', jobId: existingJob.id }));
+                }
                 let resumePayload = { ...data, resume: true, targetVideo: videoTarget };
 
                 if (fs.existsSync(checkpointPath)) {
                     try {
                         const cp = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
+                        if (cp.status === 'completed' && Number(cp.progress) === 100) {
+                            res.writeHead(409, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                            return res.end(JSON.stringify({ error: 'Cette vidéo est déjà terminée ; aucune reprise n’a été lancée.' }));
+                        }
                         if (cp.payload) {
                             // Le bouton de reprise ne renvoie que le chemin et parfois
                             // une chaîne vide : ne pas écraser avec elle les réglages
@@ -1869,7 +1896,7 @@ const server = http.createServer(async (req, res) => {
                     status: 'processing',
                     currentStep: 'step_resume',
                     phaseLabel: 'Reprise séquentielle de la création...',
-                    progress: 25,
+                    progress: 8,
                     steps: [],
                     logs: [
                         { time: new Date().toTimeString().split(' ')[0], text: `[REPRISE] Reprise du pipeline séquentiel pour : ${videoTarget}`, type: 'info' }
@@ -1921,7 +1948,7 @@ const server = http.createServer(async (req, res) => {
                     } catch (pipelineErr) {
                         setVideoProcessLock(false, 'creation');
                         console.error('[AiVideoPipeline Resume Error]:', pipelineErr);
-                        removeUnfinishedVideoDraft(videoTarget);
+                        markVideoCreationInterrupted(videoTarget, pipelineErr);
                         jobState.status = 'error';
                         jobState.error = pipelineErr.message;
                         jobState.logs.push({
@@ -2079,18 +2106,24 @@ const server = http.createServer(async (req, res) => {
                         try { checkpoint = JSON.parse(fs.readFileSync(checkpointPath, 'utf8')); } catch (e) { }
                     }
 
-                    if (fileStatus === 'processing' || (checkpoint && checkpoint.status === 'processing')) {
+                    if (checkpoint && checkpoint.status === 'completed' && Number(checkpoint.progress) === 100) {
+                        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+                        return res.end(JSON.stringify({ success: true, status: 'completed', progress: 100, phaseLabel: 'Vidéo prête', videoUrl: resolvedUrl, logs: checkpoint.logs || [] }));
+                    }
+                    if (checkpoint && ['processing', 'interrupted', 'error'].includes(checkpoint.status)) {
+                        const recoveredProgress = Math.min(95, Number(checkpoint.progress) || 5);
                         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate', 'Pragma': 'no-cache', 'Expires': '0' });
                         return res.end(JSON.stringify({ 
                             success: true, 
-                            status: 'interrupted', 
-                            canResume: true,
+                            status: checkpoint.status === 'processing' ? 'interrupted' : checkpoint.status,
+                            canResume: Boolean(checkpoint.payload || checkpoint.plan),
                             currentStep: checkpoint?.currentStep || 'step_init',
-                            progress: checkpoint?.progress || 35, 
-                            phaseLabel: checkpoint?.phaseLabel || 'Création interrompue — Reprise possible',
+                            progress: recoveredProgress,
+                            phaseLabel: checkpoint?.phaseLabel || 'Création interrompue — reprise disponible',
                             steps: checkpoint?.steps || [],
                             videoUrl: resolvedUrl,
-                            logs: checkpoint?.logs || [{ time: new Date().toTimeString().split(' ')[0], text: 'Création en attente de reprise. Cliquez sur "Reprendre la génération".', type: 'warning' }]
+                            error: checkpoint.error || null,
+                            logs: checkpoint?.logs || [{ time: new Date().toTimeString().split(' ')[0], text: 'Création en attente de reprise. Cliquez sur « Reprendre la génération ».', type: 'warning' }]
                         }));
                     } else {
                         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate', 'Pragma': 'no-cache', 'Expires': '0' });

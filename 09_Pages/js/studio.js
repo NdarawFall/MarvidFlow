@@ -1597,6 +1597,7 @@
                 const vidName = typeof vidObj === 'string' ? vidObj : vidObj.name;
                 const vidPath = typeof vidObj === 'string' ? (currentVideoFilter === 'client' ? `Clients/${vidName}` : `04_Videos/${vidName}`) : vidObj.path;
                 const isProcessing = (typeof vidObj === 'object' && vidObj.status === 'processing');
+                const isRecoverable = (typeof vidObj === 'object' && (vidObj.canResume || ['interrupted', 'error'].includes(vidObj.status)));
                 
                 const isClientItem = (typeof vidObj === 'object' && Boolean(vidObj.isClient || vidObj.clientName)) || vidPath.toLowerCase().startsWith('clients/');
                 const clientTitle = (typeof vidObj === 'object' && vidObj.clientName) ? `👤 ${vidObj.clientName}` : '👤 Client';
@@ -1604,13 +1605,13 @@
                     ? clientTitle 
                     : ((typeof vidObj === 'object' && vidObj.channelName) ? vidObj.channelName : (typeof vidObj === 'object' && !vidObj.isStandalone ? 'Chaîne' : 'Sans chaîne'));
 
-                const isCurrentActive = (!isProcessing && (vidPath === targetPath || vidName === chosenName));
+                const isCurrentActive = (!isProcessing && !isRecoverable && (vidPath === targetPath || vidName === chosenName));
 
                 const card = document.createElement('div');
-                card.className = `item-card ${isCurrentActive ? 'active' : ''} ${isProcessing ? 'item-card-processing' : ''}`;
+                card.className = `item-card ${isCurrentActive ? 'active' : ''} ${(isProcessing || isRecoverable) ? 'item-card-processing' : ''}`;
                 card.setAttribute('data-src', vidPath);
                 
-                if (isProcessing) {
+                if (isProcessing || isRecoverable) {
                     card.style.cursor = 'pointer';
                     const jobIdParam = (typeof vidObj === 'object' && vidObj.jobId) ? `&jobId=${encodeURIComponent(vidObj.jobId)}` : '';
                     card.onclick = () => window.location.href = `video_processus.html?video=${encodeURIComponent(vidPath)}${jobIdParam}`;
@@ -1628,7 +1629,7 @@
                     <div class="item-card-header">
                         <span class="item-title">${escapeHtml(vidName)}</span>
                         <div class="item-card-header-actions">
-                            ${isProcessing ? `<span class="processing-dots-badge" title="Génération en cours..."><span class="p-dot"></span><span class="p-dot"></span><span class="p-dot"></span></span>` : `<span class="item-badge" style="background: rgba(255, 255, 255, 0.08); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.2); font-family: 'JetBrains Mono', monospace;">${videoFormat}</span>`}
+                            ${(isProcessing || isRecoverable) ? `<span class="item-badge" title="${isProcessing ? 'Création en cours' : 'Création à reprendre'}">${isProcessing ? 'En cours' : 'À reprendre'}</span>` : `<span class="item-badge" style="background: rgba(255, 255, 255, 0.08); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.2); font-family: 'JetBrains Mono', monospace;">${videoFormat}</span>`}
                             <button class="btn-delete-item" title="Supprimer la vidéo" onclick="deleteVideoItem(event, '${escapeHtml(vidPath)}')">
                                 <svg class="icon" viewBox="0 0 24 24" style="width:13px; height:13px;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                             </button>
@@ -1637,7 +1638,7 @@
                     <div class="item-meta">
                         <span style="color:${isClientItem ? '#60a5fa' : (channelLabel === 'Sans chaîne' ? '#ef4444' : '#ffffff')}; font-weight:600;">${escapeHtml(channelLabel)}</span>
                         <span>•</span>
-                        <span>${isProcessing ? 'Génération en cours...' : (videoDur ? videoDur + 's' : 'Prête')}</span>
+                        <span>${isProcessing ? 'Génération en cours...' : (isRecoverable ? 'Reprendre la création' : (videoDur ? videoDur + 's' : 'Prête'))}</span>
                     </div>
                 `;
                 container.appendChild(card);
