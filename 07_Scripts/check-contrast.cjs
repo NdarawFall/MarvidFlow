@@ -55,9 +55,29 @@ async function checkContrast() {
 
     try {
         const page = await browser.newPage();
+        const runtimeErrors = [];
+        const failedScripts = [];
+        page.on('pageerror', error => runtimeErrors.push(String(error.message || error).slice(0, 300)));
+        page.on('requestfailed', request => {
+            if (/\.(?:js|mjs)(?:[?#]|$)/i.test(request.url())) failedScripts.push(request.url());
+        });
         await page.setViewport({ width: 1920, height: 1080 });
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
-        await page.waitForFunction(() => window.__timeline && typeof window.__timeline.seek === 'function', { timeout: 10000 });
+        try {
+            await page.waitForFunction(() => window.__timeline && typeof window.__timeline.seek === 'function', { timeout: 20000 });
+        } catch (waitError) {
+            const state = await page.evaluate(() => ({
+                gsapLoaded: Boolean(window.gsap && typeof window.gsap.timeline === 'function'),
+                configLoaded: Boolean(window.VIDEO_CONFIG),
+                readyState: document.readyState
+            })).catch(() => ({}));
+            const details = [
+                runtimeErrors.length ? `erreur JavaScript: ${runtimeErrors[0]}` : '',
+                !state.gsapLoaded ? 'GSAP absent ou non chargé' : '',
+                failedScripts.length ? `script inaccessible: ${failedScripts[0]}` : ''
+            ].filter(Boolean).join(' ; ');
+            throw new Error(`Timeline vidéo non initialisée après 20 s${details ? ` (${details})` : ''}. Vérifie le code de scène et les dépendances locales. Détail: ${waitError.message}`);
+        }
 
         const canvasFormat = await page.evaluate(() => window.VIDEO_CONFIG?.format || '16:9');
         const viewportByFormat = canvasFormat === '9:16' ? { width: 1080, height: 1920 } : canvasFormat === '1:1' ? { width: 1080, height: 1080 } : { width: 1920, height: 1080 };
@@ -122,6 +142,7 @@ async function checkContrast() {
                     return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0.15 && rect.width > 0 && rect.height > 0;
                 };
                 const candidates = [...document.querySelectorAll('body *')].filter(el => {
+                    if (el.matches('#stage, #cameraRig, #subtitlesTrack, .scene-container')) return false;
                     const hasOwnText = [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
                     return hasOwnText || el.matches('img,video,[role="img"],[data-mf-safe="true"]');
                 });
@@ -129,13 +150,13 @@ async function checkContrast() {
                     const rect = el.getBoundingClientRect();
                     if (el.closest('[data-mf-bleed="true"]') || el.getAttribute('aria-hidden') === 'true') return [];
                     if (rect.left >= safe.left && rect.top >= safe.top && rect.right <= safe.right && rect.bottom <= safe.bottom) return [];
-                    return [{ name: el.id || el.getAttribute('aria-label') || el.tagName.toLowerCase(), bounds: [rect.left, rect.top, rect.right, rect.bottom].map(v => Math.round(v)), safe }];
+                    return [{ sceneId: el.closest('.scene-container')?.id || '', name: el.id || el.getAttribute('aria-label') || el.tagName.toLowerCase(), bounds: [rect.left, rect.top, rect.right, rect.bottom].map(v => Math.round(v)), safe }];
                 });
             }, safeMargins);
             frameIssues.push(...report.map(issue => ({ time, ...issue })));
         }
         if (frameIssues.length) {
-            throw new Error(`Contrôle du cadre refusé : ${frameIssues.slice(0, 8).map(issue => `t=${issue.time}s ${issue.name} [${issue.bounds.join(',')}] hors zone sûre`).join('; ')}. Gardes minimales ${canvasFormat}: côtés ${safeMargins.left}/${safeMargins.right}px, haut ${safeMargins.top}px, bas ${safeMargins.bottom}px. Corrige les scènes puis relance le contrôle.`);
+            throw new Error(`Contrôle du cadre refusé : ${frameIssues.slice(0, 8).map(issue => `t=${issue.time}s [${issue.sceneId || 'scène inconnue'}] ${issue.name} [${issue.bounds.join(',')}] hors zone sûre`).join('; ')}. Gardes minimales ${canvasFormat}: côtés ${safeMargins.left}/${safeMargins.right}px, haut ${safeMargins.top}px, bas ${safeMargins.bottom}px. Corrige les scènes puis relance le contrôle.`);
         }
         console.log(`✅ CADRAGE VALIDÉ : ${frameSamples.length} points contrôlés dans le format ${canvasFormat} avec marges sûres.`);
 
@@ -242,6 +263,7 @@ async function checkContrast() {
                     if (!text) continue;
                     const el = node.parentElement;
                     if (!el || seenParents.has(el) || ['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName)) continue;
+                    if (el.matches('#stage, #cameraRig, #subtitlesTrack, .scene-container')) continue;
                     if (!isElementVisible(el)) continue;
                     seenParents.add(el);
 
@@ -277,7 +299,9 @@ async function checkContrast() {
                     checked++;
                     if (minRatio < minRequired) {
                         issues.push({
+                            kind: 'contraste',
                             text: text.slice(0, 45),
+                            sceneId: el.closest('.scene-container')?.id || '',
                             id: el.id || el.className || el.tagName,
                             ratio: Number(minRatio.toFixed(2)),
                             required: minRequired,
@@ -285,8 +309,47 @@ async function checkContrast() {
                             fg: cs.color,
                             bgSample: bgCandidates.map(c => `rgb(${c.r},${c.g},${c.b})`).join(' | ')
                         });
+                    } else if (fontSize < 14) {
+                        issues.push({
+                            kind: 'taille',
+                            text: text.slice(0, 45),
+                            sceneId: el.closest('.scene-container')?.id || '',
+                            id: el.id || el.className || el.tagName,
+                            reason: `police trop petite (${Math.round(fontSize)}px < 14px)`
+                        });
                     }
                 }
+
+                // Vérification de lisibilité supplémentaire : chevauchement entre deux textes visibles
+                const textRects = [...seenParents].map(el => ({
+                    el,
+                    rect: el.getBoundingClientRect(),
+                    sceneId: el.closest('.scene-container')?.id || '',
+                    text: (el.textContent || '').trim().slice(0, 30)
+                })).filter(item => item.rect.width > 4 && item.rect.height > 4);
+
+                for (let a = 0; a < textRects.length; a++) {
+                    for (let b = a + 1; b < textRects.length; b++) {
+                        const A = textRects[a], B = textRects[b];
+                        if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
+                        if (A.sceneId && B.sceneId && A.sceneId !== B.sceneId) continue;
+                        const ix = Math.max(0, Math.min(A.rect.right, B.rect.right) - Math.max(A.rect.left, B.rect.left));
+                        const iy = Math.max(0, Math.min(A.rect.bottom, B.rect.bottom) - Math.max(A.rect.top, B.rect.top));
+                        const inter = ix * iy;
+                        if (inter <= 0) continue;
+                        const minArea = Math.min(A.rect.width * A.rect.height, B.rect.width * B.rect.height);
+                        if (minArea > 0 && inter / minArea > 0.25) {
+                            issues.push({
+                                kind: 'chevauchement',
+                                text: `${A.text} / ${B.text}`,
+                                sceneId: A.sceneId || B.sceneId || '',
+                                id: A.el.id || A.el.className || A.el.tagName,
+                                reason: `chevauchement texte (${Math.round((inter / minArea) * 100)}%)`
+                            });
+                        }
+                    }
+                }
+
                 return { checked, issues };
             });
 
@@ -297,11 +360,15 @@ async function checkContrast() {
         }
 
         if (allIssues.length === 0) {
-            console.log(`✅ CONTRASTE VALIDÉ : ${totalChecked} vérifications d'éléments texte, 0 défaut WCAG AA.`);
+            console.log(`✅ LISIBILITÉ & CONTRASTE VALIDÉS : ${totalChecked} vérifications d'éléments texte, 0 défaut.`);
         } else {
-            console.log(`⚠️ ${allIssues.length} problème(s) de contraste détecté(s) sur ${totalChecked} vérifications :`);
+            console.log(`⚠️ ${allIssues.length} problème(s) de lisibilité/contraste détecté(s) sur ${totalChecked} vérifications :`);
             for (const iss of allIssues) {
-                console.log(`  - [t=${iss.t}s] "${iss.text}" (${iss.id}) : ratio ${iss.ratio}:1 < ${iss.required}:1 | fg=${iss.fg} | bg=${iss.bgSample}`);
+                if (iss.reason) {
+                    console.log(`  - [t=${iss.t}s] [${iss.sceneId || 'scène inconnue'}] "${iss.text}" (${iss.id}) : ${iss.reason}`);
+                } else {
+                    console.log(`  - [t=${iss.t}s] [${iss.sceneId || 'scène inconnue'}] "${iss.text}" (${iss.id}) : ratio ${iss.ratio}:1 < ${iss.required}:1 | fg=${iss.fg} | bg=${iss.bgSample}`);
+                }
             }
             process.exitCode = 1;
         }

@@ -1,0 +1,107 @@
+.create-engine-picker {
+    color: inherit;
+    cursor: pointer;
+    transition: border-color .16s ease, background .16s ease;
+}
+.create-engine-picker:hover,
+.create-engine-picker:focus-visible {
+    border-color: rgba(239, 68, 68, .72) !important;
+    background: rgba(185, 28, 28, .12) !important;
+    outline: none;
+}
+
+.kombo-picker-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100200;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, .76);
+    backdrop-filter: blur(8px);
+}
+.kombo-picker-overlay.is-open { display: flex; }
+.kombo-picker-dialog {
+    width: min(680px, 100%);
+    max-height: min(760px, 88vh);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,.16);
+    border-radius: 12px;
+    background: #101116;
+    color: #f4f4f5;
+    box-shadow: 0 24px 72px rgba(0,0,0,.62);
+}
+.kombo-picker-header,
+.kombo-picker-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 18px 20px;
+}
+.kombo-picker-header { border-bottom: 1px solid rgba(255,255,255,.1); }
+.kombo-picker-header h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.kombo-picker-header p { margin: 4px 0 0; color: #a1a1aa; font-size: 12px; line-height: 1.45; }
+.kombo-picker-close {
+    width: 34px; height: 34px; flex: 0 0 auto;
+    border: 1px solid rgba(255,255,255,.14); border-radius: 7px;
+    background: rgba(255,255,255,.04); color: #e4e4e7; font-size: 19px;
+    cursor: pointer;
+}
+.kombo-picker-close:hover { border-color: rgba(255,255,255,.32); background: rgba(255,255,255,.08); }
+.kombo-picker-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 20px; border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.kombo-picker-toolbar-note, .kombo-picker-feedback { color: #a1a1aa; font-size: 12px; }
+.kombo-picker-test, .kombo-picker-save {
+    min-height: 36px; padding: 0 13px; border: 1px solid rgba(255,255,255,.2);
+    border-radius: 7px; background: rgba(255,255,255,.06); color: #f4f4f5;
+    font-size: 12px; font-weight: 650; white-space: nowrap; cursor: pointer;
+}
+.kombo-picker-test:hover { background: rgba(255,255,255,.11); }
+.kombo-picker-save { border-color: #b91c1c; background: #b91c1c; color: #fff; }
+.kombo-picker-save:hover { background: #991b1b; }
+.kombo-picker-test:disabled, .kombo-picker-save:disabled { opacity: .55; cursor: wait; }
+.kombo-picker-list { overflow: auto; padding: 2px 20px; }
+.kombo-picker-row {
+    display: grid; grid-template-columns: 32px minmax(100px, 1fr) minmax(150px, 1.2fr) auto auto;
+    align-items: center; gap: 10px; min-height: 58px;
+    border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.kombo-picker-row:last-child { border-bottom: 0; }
+.kombo-picker-priority { color: #a1a1aa; font: 600 11px 'JetBrains Mono', monospace; }
+.kombo-picker-provider { min-width: 0; }
+.kombo-picker-provider strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 650; }
+.kombo-picker-provider small { display: block; overflow: hidden; margin-top: 3px; color: #a1a1aa; text-overflow: ellipsis; white-space: nowrap; font: 10px 'JetBrains Mono', monospace; }
+.kombo-picker-state { min-width: 92px; color: #a1a1aa; font-size: 11px; }
+.kombo-picker-state.is-success { color: #e4e4e7; }
+.kombo-picker-state.is-error { color: #f87171; }
+.kombo-picker-toggle { display: inline-flex; align-items: center; gap: 6px; color: #d4d4d8; font-size: 11px; white-space: nowrap; }
+.kombo-picker-toggle input { width: 15px; height: 15px; accent-color: #dc2626; }
+.kombo-picker-order { display: flex; gap: 4px; }
+.kombo-picker-order button {
+    width: 27px; height: 27px; border: 1px solid rgba(255,255,255,.14);
+    border-radius: 5px; background: rgba(255,255,255,.04); color: #e4e4e7;
+    cursor: pointer;
+}
+.kombo-picker-order button:hover:not(:disabled) { border-color: rgba(239,68,68,.65); }
+.kombo-picker-order button:disabled { opacity: .35; cursor: default; }
+.kombo-picker-footer { border-top: 1px solid rgba(255,255,255,.1); }
+.kombo-picker-feedback { flex: 1; min-width: 0; }
+.kombo-picker-empty { padding: 24px 0; color: #a1a1aa; font-size: 12px; }
+@media (max-width: 600px) {
+    .kombo-picker-overlay { padding: 10px; }
+    .kombo-picker-dialog { max-height: 94vh; }
+    .kombo-picker-header, .kombo-picker-footer { padding: 14px; }
+    .kombo-picker-toolbar { align-items: flex-start; flex-direction: column; padding: 12px 14px; }
+    .kombo-picker-list { padding: 2px 14px; }
+    .kombo-picker-row { grid-template-columns: 26px minmax(80px,1fr) auto; gap: 7px; padding: 8px 0; }
+    .kombo-picker-provider { grid-column: 2; grid-row: 1; }
+    .kombo-picker-state { grid-column: 2; grid-row: 2; }
+    .kombo-picker-toggle { grid-column: 3; grid-row: 1; }
+    .kombo-picker-order { grid-column: 3; grid-row: 2; justify-content: flex-end; }
+}

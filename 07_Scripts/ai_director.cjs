@@ -14,9 +14,10 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const vm = require('vm');
 const { exec, execFile, execSync } = require('child_process');
 const { fetchFlag } = require('./fetch_flag.cjs');
-const { parseRoadmapMarkdown, getRoadmap, extractCssValue } = require('./roadmap_generator.cjs');
+const { parseRoadmapMarkdown, extractCssValue } = require('./roadmap_generator.cjs');
 const { ensureSfxCollection } = require('./fetch_sfx.cjs');
 const {
     normalizeText,
@@ -25,7 +26,8 @@ const {
     loadProjectScriptCatalog,
     scanRelevantLocalAssets,
     performWebResearch,
-    resolveAudioRequirements
+    resolveAudioRequirements,
+    userRequestsThreeD
 } = require('./video_context.cjs');
 
 /**
@@ -80,7 +82,10 @@ function downloadIconifySimpleIcon(iconName, destPath) {
 
 function execAsync(cmd, timeout = 25000) {
     return new Promise((resolve) => {
-        exec(cmd, { timeout }, (err, stdout, stderr) => {
+        const electronChild = Boolean(process.versions.electron);
+        const command = electronChild ? cmd.replace(/^\s*node\s+/i, `"${process.execPath}" `) : cmd;
+        const env = electronChild ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env;
+        exec(command, { timeout, env, windowsHide: true }, (err, stdout, stderr) => {
             if (err) return resolve({ success: false, err });
             resolve({ success: true, stdout, stderr });
         });
@@ -163,6 +168,69 @@ function getAudioDuration(filePath) {
     });
 }
 
+// Transcription locale Whisper avec détection des silences / espaces vides (>= 0.6s)
+async function transcribeVoiceWithPauses(audioPath) {
+    if (!audioPath || !fs.existsSync(audioPath)) return null;
+    const ffmpegPath = require('@ffmpeg-installer/ffmpeg')?.path || 'ffmpeg';
+    const tempWav = path.join(path.dirname(audioPath), `_whisper_${Date.now()}.wav`);
+    try {
+        execSync(`"${ffmpegPath}" -y -i "${audioPath}" -ar 16000 -ac 1 -c:a pcm_s16le "${tempWav}"`, { stdio: 'ignore' });
+        const { pipeline } = require('@xenova/transformers');
+        const transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny');
+        const result = await transcriber(tempWav, { chunk_length_s: 30, return_timestamps: 'word' });
+        const chunks = Array.isArray(result?.chunks) ? result.chunks : [];
+        const words = chunks
+            .map(c => ({
+                word: String(c.text || '').trim(),
+                start: Number(c.timestamp?.[0] ?? 0),
+                end: Number(c.timestamp?.[1] ?? ((c.timestamp?.[0] ?? 0) + 0.3))
+            }))
+            .filter(w => w.word);
+
+        const segments = [];
+        const pauses = [];
+        let curWords = [];
+        let prevEnd = 0;
+
+        for (let i = 0; i < words.length; i++) {
+            const w = words[i];
+            const gap = w.start - prevEnd;
+            if (gap >= 0.6 && prevEnd > 0) {
+                pauses.push({
+                    start: Number(prevEnd.toFixed(2)),
+                    end: Number(w.start.toFixed(2)),
+                    duration: Number(gap.toFixed(2))
+                });
+                if (curWords.length > 0) {
+                    segments.push({
+                        start: curWords[0].start,
+                        end: curWords[curWords.length - 1].end,
+                        text: curWords.map(x => x.word).join(' ')
+                    });
+                    curWords = [];
+                }
+            }
+            curWords.push(w);
+            const endsSentence = /[.!?]$/.test(w.word);
+            if ((endsSentence && curWords.length >= 4) || curWords.length >= 16 || i === words.length - 1) {
+                segments.push({
+                    start: curWords[0].start,
+                    end: curWords[curWords.length - 1].end,
+                    text: curWords.map(x => x.word).join(' ')
+                });
+                curWords = [];
+            }
+            prevEnd = Math.max(prevEnd, w.end);
+        }
+        return { text: String(result?.text || '').trim(), words, segments, pauses };
+    } catch (err) {
+        console.warn('[Whisper Transcription] Non disponible ou échec :', err.message);
+        return null;
+    } finally {
+        try { if (fs.existsSync(tempWav)) fs.unlinkSync(tempWav); } catch (_) {}
+    }
+}
+
 // Détection de la clarté d'une couleur (pour contraste automatique)
 function isColorLight(colorStr) {
     if (!colorStr) return false;
@@ -180,9 +248,9 @@ function isColorLight(colorStr) {
 
 // Appel sécurisé à Google Gemini API (Multi-modèles, IPv4 forcé, timeout, retry)
 // Appel IA via le Kombo Multi-Modèles (Gemini, Groq, OpenRouter)
-const { callAiKombo } = require('./ai_kombo.cjs');
-async function callGeminiAPI(systemPrompt, userPrompt, temperature = 0.7, preferredAi = null, onProviderFailure = null) {
-    return await callAiKombo(systemPrompt, userPrompt, temperature, preferredAi, onProviderFailure);
+const { callAiKombo, normalizeScenePayload } = require('./ai_kombo.cjs');
+async function callGeminiAPI(systemPrompt, userPrompt, temperature = 0.7, preferredAi = null, onProviderFailure = null, providerAffinity = null, onProviderSuccess = null) {
+    return await callAiKombo(systemPrompt, userPrompt, temperature, preferredAi, onProviderFailure, providerAffinity, onProviderSuccess);
 }
 
 // Extraction d'un slug court, clair et pertinent (2 à 3 mots clés du sujet)
@@ -303,11 +371,11 @@ function inspectRelevantToolsAndSkills(prompt, customScript = '') {
     let visualStrategy = 'motion_design_vectoriel';
 
     // 1. 3D WebGL / Procédural / Modèles
-    if (/3d|three\.?js|maison|chambre|personnage|walk|salon|voiture|smartphone 3d|isometric|objet 3d/i.test(text)) {
+    if (/\b3d\b|three\s*\.?\s*js|\bglb\b|\bgltf\b|mod[eé]lisation\s+(?:en\s+)?3d|objet\s+(?:en\s+)?3d/i.test(text)) {
         tools.push('image2threejs.cjs (génération procédurale 3D sans GLB, zéro latence, rig natif GSAP)');
         skills.push('threejs_3d (caméra third-person over-the-shoulder, CatmullRomCurve3, zéro collision/clipping, pas de fond cosmos)');
         visualStrategy = '3d_immersion';
-    } else if (/modele 3d|gltf|glb|poly haven|khronos/i.test(text)) {
+    } else if (/\bglb\b|\bgltf\b|mod[eè]le\s+3d|poly haven|khronos/i.test(text)) {
         tools.push('fetch_3d_model.cjs (téléchargement GLB photoréaliste)');
         visualStrategy = '3d_gltf';
     }
@@ -346,13 +414,6 @@ function inspectRelevantToolsAndSkills(prompt, customScript = '') {
     };
 }
 
-function videoRequiresThreeD(prompt = '', plan = {}) {
-    const sceneText = Array.isArray(plan.scenes)
-        ? plan.scenes.map(s => `${s.visualFormat || ''} ${s.concept || ''}`).join(' ')
-        : '';
-    return /\b3d\b|three\s*\.?js|roblox|gltf|glb|personnage\s+(?:en\s+)?3d|avatar\s+(?:en\s+)?3d/i.test(`${prompt} ${sceneText}`);
-}
-
 function ensureThreeCanvas(sceneHtml, sceneIndex) {
     const id = `three_scene_${sceneIndex}`;
     const aiCanvas = new RegExp(`<canvas\\b(?=[^>]*\\bid=["']${id}["'])[^>]*>(?:[\\s\\S]*?<\\/canvas>)?`, 'gi');
@@ -383,7 +444,7 @@ function getUnapprovedAssetReferences(sceneCode, allowedPaths = [], allowLogos =
         return !allowed.has(normalized) && ![...allowed].some(approved => normalized.endsWith(approved));
     });
     const hasLogoStructure = /(?:logo[-_ ]?(?:badge|final)|class\s*=\s*["'][^"']*\blogo\b)/i.test(sceneCode.htmlContent || '');
-    const approvedLogoProvided = allowed.some(asset => /(?:^|\/)(?:logos?|football)(?:\/|$)/i.test(asset));
+    const approvedLogoProvided = [...allowed].some(asset => /(?:^|\/)(?:logos?|football)(?:\/|$)/i.test(asset));
     const inventedLogo = hasLogoStructure && (!allowLogos || !approvedLogoProvided);
     if (inventedLogo) unapproved.push('marque/logo non demandé dans le brief');
     return [...new Set(unapproved)];
@@ -572,6 +633,56 @@ function sanitizeSceneCode(codeObj, sceneIndex) {
         js = js.replace(/\bNaN\b/g, '0');
     }
 
+    // Les modèles ajoutent parfois await document.fonts.ready dans un bloc
+    // script classique. Un await racine invalide tout le script et empêche la
+    // timeline globale de s'initialiser ; le chargement des polices reste non
+    // bloquant et toutes les autres erreurs de syntaxe sont refusées.
+    js = js.replace(/\bawait\s+document\.fonts\.ready\s*;?/gi, 'document.fonts?.ready?.catch?.(() => {});');
+    try {
+        new vm.Script(`(() => {\n${js}\n})();`, { filename: `scene-${sceneIndex}-gsap.js` });
+    } catch (syntaxError) {
+        throw new Error(`Code GSAP invalide dans la scène ${sceneIndex} : ${syntaxError.message}`);
+    }
+
+    // Validation d'exécution GSAP réelle par scène (détecte les erreurs runtime dès la scène X, avant 98%)
+    try {
+        const gsapPath = path.join(ROOT_DIR, 'node_modules', 'gsap', 'dist', 'gsap.min.js');
+        if (fs.existsSync(gsapPath)) {
+            const gsapSrc = fs.readFileSync(gsapPath, 'utf8');
+            const makeEl = () => ({
+                style: {},
+                classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+                setAttribute() {},
+                getAttribute() { return null; },
+                querySelectorAll() { return []; },
+                querySelector() { return null; },
+                getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 }; },
+                addEventListener() {}
+            });
+            const sandbox = {
+                console: { log() {}, warn() {}, error() {} },
+                setTimeout, clearTimeout,
+                Math, Number, String, Array, Object, Boolean, JSON, Date, RegExp, Error, TypeError,
+                document: {
+                    createElement: makeEl,
+                    createElementNS: makeEl,
+                    querySelectorAll: () => [makeEl()],
+                    querySelector: makeEl,
+                    getElementById: makeEl,
+                    documentElement: makeEl(),
+                    body: makeEl()
+                },
+                playSfx: () => {},
+                animateCameraBlur: () => {}
+            };
+            sandbox.window = sandbox;
+            sandbox.self = sandbox;
+            vm.runInNewContext(`${gsapSrc}\nconst tl = gsap.timeline({ paused: true });\nwindow.tl = tl;\n(() => {\n${js}\n})();\nconst dur = Math.max(0.5, tl.duration() || 1);\ntl.seek(0, false);\ntl.seek(dur * 0.5, false);\ntl.seek(dur, false);`, sandbox, { timeout: 1500 });
+        }
+    } catch (runtimeErr) {
+        throw new Error(`Erreur d'exécution GSAP dans la scène ${sceneIndex} : ${runtimeErr.message}`);
+    }
+
     return {
         htmlContent: html,
         customCss: css,
@@ -597,10 +708,14 @@ async function generateSceneCodeWithGemini({
     researchSummary = '',
     requiredScripts = [],
     channelBrandKit = null,
+    channelBrandMarkdown = '',
+    montageMode = 'dynamic',
     hasVoice = true,
     hasSfx = true,
     preferredAi = null,
+    providerAffinity = null,
     onProviderFailure = null,
+    onProviderSuccess = null,
     videoTitle = '',
     originalPrompt = '',
     originalScript = '',
@@ -628,7 +743,7 @@ CONTRAINTES TECHNIQUES STRICTES :
 4. ASSETS RÉELS : Le catalogue fourni n'est pas une obligation. N'intègre un asset que si son sujet correspond précisément à la scène et sert son idée. Ignore tout logo, image ou média sans lien direct ; ne réutilise jamais un asset simplement parce qu'il est disponible. Conserve les chemins exacts. Jamais de logo dessiné en SVG maison si un fichier pertinent existe, jamais d'halo flou géant ou anneau pointillé autour d'un logo.
 5. DIRECTION VISUELLE : N'utilise pas une grille de cartes, un tableau de bord ou des panneaux arrondis comme composition par défaut. Chaque scène doit avoir une mise en page sur mesure pour son idée (typo cinétique, composition éditoriale, schéma, objet 3D, illustration vectorielle, plein cadre, etc.). Les cartes sont réservées aux contenus qui décrivent réellement des éléments comparables.
 6. MARQUES : ${allowLogos ? 'Un logo est autorisé uniquement pour la marque explicitement demandée et le fichier exact fourni.' : 'Aucun logo, badge de marque ou logo final : le brief ne demande pas de marque.'}
-7. 3D : ${requiresThreeD ? 'La scène fait partie d’une vidéo explicitement 3D. Le sujet 3D doit être l’élément visuel principal. Pas de photo, capture d’écran, image générique, carte d’interface, logo ni scène composée seulement de texte. Le canevas Three.js réservé sera rendu par le moteur ; ne le masque pas avec un panneau opaque.' : 'N’annonce pas une scène comme 3D si aucun véritable objet 3D n’est présent.'}
+7. 3D : ${requiresThreeD ? 'La scène fait partie d’une vidéo explicitement demandée en 3D. Le sujet 3D doit être l’élément visuel principal.' : 'PRODUCTION 2D UNIQUEMENT : ne crée pas de scène, objet, modèle, canvas ou effet Three.js/WebGL en 3D. Utilise le motion design 2D adapté au sujet.'}
 8. CADRE — GARDE-FOU BLOQUANT : Toute information, tout sujet, logo et texte essentiel doit rester dans la zone sûre de ${format} (${width}x${height}) pendant toute l’animation. Marges minimales: 16:9 = 80 px côtés, 60 px haut, 70 px bas; 9:16 = 80 px côtés, 140 px haut, 180 px bas; 1:1 = 80 px. Marque les éléments critiques avec data-mf-safe="true". Aucun élément critique ne doit être coupé ni se chevaucher. Un débordement décoratif doit porter data-mf-bleed="true" et ne peut contenir aucun élément essentiel. Les skills de composition et caméra sont des contraintes de production obligatoires.
 9. AUDIO & TIMELINE :
    - Début à ${scenePlan.timeStart}s (${isFirstScene ? 'visible dès t=0s' : `tl.set('#scene_${sceneIndex}', { display: 'flex', visibility: 'visible', opacity: 0 }, ${scenePlan.timeStart})`}).
@@ -641,7 +756,9 @@ Réponds UNIQUEMENT par un objet JSON valide avec ces 3 champs :
   "htmlContent": "<div class='scene-container' id='scene_${sceneIndex}'>...</div>",
   "customCss": "#scene_${sceneIndex} { ... }",
   "gsapTimelineCode": "..."
-}`;
+}
+FORMAT MACHINE : minifie les trois chaînes pour limiter la sortie ; aucun saut de ligne brut dans une chaîne JSON, échappe chaque guillemet double interne et n'ajoute ni commentaire ni texte autour de l'objet.
+`;
 
     const userPrompt = `Génère le code de production du moment ${sceneIndex}/${totalScenes} :
 - Type / Format visuel : ${scenePlan.visualFormat || scenePlan.type || 'Séquence cinématique'}
@@ -657,6 +774,7 @@ ${scenePlan.productionContext ? `- Structure globale du storyboard : ${scenePlan
 ${scenePlan.previousSummary ? `- Moment précédent (continuité sans répéter sa composition) : ${scenePlan.previousSummary}` : ''}
 ${scenePlan.nextSummary ? `- Moment suivant : ${scenePlan.nextSummary}` : ''}
 - Scripts du projet prévus au storyboard : ${requiredScripts.map(script => `${script.file} (${script.description}) — ${script.reason || 'rôle indiqué dans le storyboard'}`).join('; ') || 'aucun script spécialisé retenu'}
+- Mode de montage : ${montageMode === 'simple' ? 'MONTAGE SIMPLE (SLIDES) — privilégie des slides épurées avec images/visuels clairs, légers mouvements caméra et animations de texte simples (sans chorégraphie complexe).' : 'MONTAGE DYNAMIQUE — motion design complexe, chorégraphies GSAP riches et transitions travaillées.'}
 - Transition de sortie : ${transitionType} sur ${transitionTrigger}
 - Mouvement caméra : ${cameraCue ? `intention de cette scène : ${cameraCue}.` : 'choisis selon le récit : push-in ou dézoom uniquement s’il clarifie, révèle ou souligne une information ; sinon garde le cadrage stable et anime seulement les éléments nécessaires.'} Le mouvement doit rester doux, motivé et animé sur la timeline maîtresse GSAP ; aucune obligation de mouvement pour chaque scène.
 - La caméra peut cibler cameraRig par scale, x, y et transformOrigin sur l'intervalle de cette scène. Garde les textes et logos dans la zone sûre pendant tout le mouvement.
@@ -664,6 +782,7 @@ ${scenePlan.nextSummary ? `- Moment suivant : ${scenePlan.nextSummary}` : ''}
 - Format : ${format} (${width}x${height})
 - Fond : ${baseBg} (${isLight ? 'Clair' : 'Sombre'}), Accent : ${accentColor}
 ${channelBrandKit ? `- Brand Kit Chaîne "${channelBrandKit.name}" (${channelBrandKit.platform}) : couleurs ${channelBrandKit.colorPrimary || ''}/${channelBrandKit.colorSecondary || ''}, polices ${channelBrandKit.fontPrimary || ''}/${channelBrandKit.fontSecondary || ''}` : ''}
+${channelBrandMarkdown ? `- Fiche Chaîne (.md) :\n${String(channelBrandMarkdown).slice(0, 1200)}` : ''}
 ${researchSummary ? `- Faits vérifiés (Recherche Web) :\n${researchSummary.slice(0, 900)}` : ''}
 - Assets locaux approuvés pour cette scène (facultatifs, uniquement s'ils illustrent exactement le sujet) :
 ${availableAssetsList.join('\n') || '- Aucun asset externe approuvé. Créer les formes et éléments visuels dans la scène.'}
@@ -671,11 +790,61 @@ ${repairFeedback ? `\nCORRECTION OBLIGATOIRE APRÈS VALIDATION AUTOMATIQUE : ${r
 
 Réponds UNIQUEMENT en JSON.`;
 
-    const res = await callGeminiAPI(systemPrompt, userPrompt, 0.7, preferredAi, onProviderFailure);
+    const rawResult = await callGeminiAPI(systemPrompt, userPrompt, 0.7, preferredAi, onProviderFailure, providerAffinity, onProviderSuccess);
+    const res = normalizeScenePayload(rawResult, sceneIndex);
     if (res && res.htmlContent && res.gsapTimelineCode) {
         return sanitizeSceneCode(res, sceneIndex);
     }
     throw new Error(`Réponse IA incomplète pour la scène ${sceneIndex}`);
+}
+
+function normalizeSceneTimings(scenes, totalDuration) {
+    if (!Array.isArray(scenes) || !scenes.length || !Number.isFinite(Number(totalDuration)) || Number(totalDuration) <= 0) {
+        return { changed: false };
+    }
+    const duration = Number(totalDuration);
+    const sceneSlice = duration / scenes.length;
+    let previousEnd = 0;
+    let invalid = false;
+    scenes.forEach((scene, index) => {
+        if (scene.timeStart === undefined || scene.timeStart === null) scene.timeStart = Math.round(index * sceneSlice * 10) / 10;
+        if (scene.timeEnd === undefined || scene.timeEnd === null) scene.timeEnd = Math.round((index + 1) * sceneSlice * 10) / 10;
+        const start = Number(scene.timeStart);
+        const end = Number(scene.timeEnd);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || start < previousEnd - 0.05 || end > duration + 0.1) invalid = true;
+        if (Number.isFinite(end)) previousEnd = end;
+    });
+    if (previousEnd < duration * 0.7) invalid = true;
+    if (!invalid) return { changed: false };
+    scenes.forEach((scene, index) => {
+        scene.timeStart = Number((index * sceneSlice).toFixed(2));
+        scene.timeEnd = Number(((index + 1) * sceneSlice).toFixed(2));
+    });
+    return { changed: true };
+}
+
+function buildSceneScriptBundle(scenes) {
+    const script = (scenes || []).map((scene, index) => `(() => {\n${scene?.gsapTimelineCode || ''}\n})(); // scène ${index + 1}`).join('\n');
+    try {
+        new vm.Script(script, { filename: 'marvidflow-scenes-gsap.js' });
+    } catch (syntaxError) {
+        throw new Error(`Assemblage GSAP invalide avant écriture de la vidéo : ${syntaxError.message}`);
+    }
+    return script;
+}
+
+function buildSceneRepairMap(report, sceneCount) {
+    const safeReport = String(report || '');
+    const foundIds = [...new Set([...safeReport.matchAll(/\bscene_(\d+)\b/gi)].map(match => Number(match[1])))]
+        .filter(id => id > 0 && id <= sceneCount);
+    const sceneIds = foundIds.length ? foundIds : Array.from({ length: sceneCount }, (_, index) => index + 1);
+    const feedback = {};
+    for (const sceneId of sceneIds) {
+        const marker = `[scene_${sceneId}]`;
+        const relevantLines = safeReport.split(/\r?\n/).filter(line => line.includes(marker)).join('\n');
+        feedback[String(sceneId)] = `L'audit visuel a refusé cette scène. Corrige les défauts listés sans changer son intention narrative ni inventer d'éléments.\n${(relevantLines || safeReport).slice(0, 2400)}`;
+    }
+    return { sceneIds, feedback };
 }
 
 /**
@@ -705,19 +874,15 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         if (!checkpointHasPlan && payload.roadmapContent) {
             try { restoredRoadmap = parseRoadmapMarkdown(payload.roadmapContent); } catch (_) {}
         }
-        if (!checkpointHasPlan && (!Array.isArray(restoredRoadmap?.scenes) || restoredRoadmap.scenes.length === 0)) {
-            throw new Error('Reprise arrêtée avant modification : ce checkpoint ne contient ni plan de scènes ni storyboard validé. Retourne au formulaire pour valider un storyboard.');
-        }
         if (!payload.prompt) payload.prompt = restoredRoadmap?.prompt || resumedCheckpoint.plan?.prompt || resumedCheckpoint.plan?.title || '';
         if (!payload.prompt) {
-            throw new Error('Reprise arrêtée avant modification : le checkpoint ne contient pas le prompt d’origine. Relance depuis le formulaire avec le storyboard validé.');
+            throw new Error('Reprise arrêtée avant modification : le checkpoint ne contient pas le prompt d’origine. Relance depuis le formulaire.');
         }
     }
     const prompt = (payload.prompt || '').trim();
     const channelId = (payload.channelId || payload.channel || '').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
     const isChannel = Boolean(channelId);
     const format = ['16:9', '9:16', '1:1'].includes(payload.format) ? payload.format : '16:9';
-    const preferredAi = 'kombo';
 
     // Détection de durée demandée dans le brief (ex: "20 secondes", "30s", "15 sec")
     let promptDuration = null;
@@ -819,6 +984,12 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
             logs: []
         };
     }
+    // Une reprise conserve le moteur choisi au lancement ; elle ne reprend
+    // pas accidentellement le choix d'une autre création depuis l'interface.
+    const preferredAi = (payload.resume ? checkpoint.payload?.preferredAi : payload.preferredAi)
+        || payload.preferredAi || 'kombo';
+    checkpoint.payload = { ...checkpoint.payload, ...payload, preferredAi };
+    const providerAffinity = { providerId: checkpoint.providerAffinity || null };
 
     // Dimensions
     let width = 1920, height = 1080;
@@ -826,7 +997,8 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     else if (format === '1:1') { width = 1080; height = 1080; }
 
     const audioSetup = payload.audioSetup || 'none';
-    const audioRequirements = resolveAudioRequirements(audioSetup, prompt);
+    const montageMode = payload.montageMode === 'simple' ? 'simple' : 'dynamic';
+    const audioRequirements = resolveAudioRequirements(audioSetup, prompt, payload.voiceSource);
     const { hasVoice, hasMusic, hasSfx } = audioRequirements;
     const showSubtitles = (payload.subtitles === true) && hasVoice;
 
@@ -846,7 +1018,9 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         {
             id: 'step_init',
             title: isChannel ? `${stepNum++}. Initialisation, Recherche & Plan ("${channelId}")` : `${stepNum++}. Initialisation, Recherche Web & Règles Studio`,
-            desc: `Chargement des skills/règles, recherche web et cadrage de "${finalFileName}" (${format}).`
+            desc: `Chargement des skills/règles, recherche web et cadrage de "${finalFileName}" (${format}).`,
+            status: 'pending',
+            statusText: 'En attente'
         }
     ];
 
@@ -854,7 +1028,9 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         pipelineSteps.push({
             id: 'step_voice',
             title: `${stepNum++}. Voix Off (${voiceEngineLabel}) & Calage Timeline`,
-            desc: `Préparation audio vocale (${voiceEngineLabel}) et mesure exacte via FFmpeg.`
+            desc: `Préparation audio vocale (${voiceEngineLabel}) et mesure exacte via FFmpeg.`,
+            status: 'pending',
+            statusText: 'En attente'
         });
     }
 
@@ -867,8 +1043,10 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
 
     pipelineSteps.push({
         id: 'step_assets',
-        title: `${stepNum++}. Scan & Téléchargement des Assets`,
-        desc: `Vérification réelle des besoins : ${assetTargetsDesc}.`
+        title: `${stepNum++}. Scan & Ressources (Assets)`,
+        desc: `Vérification réelle des besoins : ${assetTargetsDesc}.`,
+        status: 'pending',
+        statusText: 'En attente'
     });
 
     pipelineSteps.push({
@@ -876,15 +1054,19 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         title: `${stepNum++}. Conception Scène par Scène (GSAP & Visuels)`,
         desc: hasVoice
             ? `Génération séquentielle ordonnée synchronisée avec la voix off.`
-            : `Génération séquentielle des scènes visuelles, animations GSAP et transitions.`
+            : `Génération séquentielle des scènes visuelles, animations GSAP et transitions.`,
+        status: 'pending',
+        statusText: 'En attente'
     });
 
     pipelineSteps.push({
         id: 'step_final',
-        title: showSubtitles ? `${stepNum++}. Sous-titres Mot-à-Mot & Vérification du fichier` : `${stepNum++}. Assemblage final & Vérification du fichier`,
+        title: showSubtitles ? `${stepNum++}. Sous-titres Mot-à-Mot & Validation finale` : `${stepNum++}. Assemblage & Validation finale`,
         desc: showSubtitles
-            ? `Synchronisation des sous-titres mot-à-mot et écriture du fichier final.`
-            : `Écriture et vérification du fichier HTML de composition avant de le proposer au Studio.`
+            ? `Synchronisation des sous-titres mot-à-mot et vérification finale.`
+            : `Écriture du fichier HTML et contrôle de cadrage/lisibilité.`,
+        status: 'pending',
+        statusText: 'En attente'
     });
 
     const isResumeRun = Boolean(payload.resume);
@@ -897,11 +1079,33 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
             12 + (checkpoint.voice?.done ? 12 : 0) + (checkpoint.assets?.done ? 16 : 0) + Math.round(52 * doneScenes / totalScenes)
         ));
     }
+    const updateStepState = (stepId, status, statusText, detail) => {
+        const s = pipelineSteps.find(item => item.id === stepId);
+        if (!s) return;
+        if (status) s.status = status;
+        if (statusText) s.statusText = statusText;
+        if (detail) s.desc = detail;
+    };
+
     const logAndSaveStep = (stepId, phaseLabel, percent, logMsg, logType = 'info') => {
         checkpoint.status = 'processing';
         checkpoint.currentStep = stepId;
         checkpoint.phaseLabel = phaseLabel;
         checkpoint.progress = isResumeRun ? Math.min(95, Math.max(checkpoint.progress || 0, percent)) : percent;
+        const curIdx = pipelineSteps.findIndex(s => s.id === stepId);
+        if (curIdx !== -1) {
+            for (let k = 0; k < curIdx; k++) {
+                if (pipelineSteps[k].status === 'active' || pipelineSteps[k].status === 'pending') {
+                    pipelineSteps[k].status = 'completed';
+                    if (!pipelineSteps[k].statusText || pipelineSteps[k].statusText === 'En cours...' || pipelineSteps[k].statusText === 'En attente') {
+                        pipelineSteps[k].statusText = 'Terminé';
+                    }
+                }
+            }
+            pipelineSteps[curIdx].status = 'active';
+            pipelineSteps[curIdx].statusText = 'En cours...';
+            if (phaseLabel) pipelineSteps[curIdx].desc = phaseLabel;
+        }
         checkpoint.steps = pipelineSteps;
         checkpoint.targetVideo = relVideoPath;
         checkpoint.fileName = finalFileName;
@@ -978,7 +1182,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     }
     let templateDirectives = isUsingTemplate ? loadTemplateDirectives(chosenTemplate) : null;
 
-    // Recherche Web (réutilise celle du storyboard ou l'exécute en direct)
+    // Recherche Web : elle précède la conception du plan interne de production.
     let researchBrief = checkpoint.researchBrief || payload.researchBrief || null;
     if (!researchBrief || !researchBrief.performed) {
         logAndSaveStep('step_init', 'Recherche web factuelle en cours...', 12, `Recherche web sur : "${prompt.slice(0, 70)}"...`, 'info');
@@ -999,16 +1203,68 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         }
     }
 
+    // Si la vidéo a une voix off fournie par l'utilisateur et qu'aucun plan n'est encore créé,
+    // on indexe et on transcrit d'abord la voix (avec ses silences) pour guider le plan visuel.
+    if (hasVoice && payload.hasUserVoice && payload.voiceover && !checkpoint.voiceTranscript) {
+        const preVoiceRel = isClient
+            ? `Clients/${clientName}/voix_off/${payload.voiceover}`
+            : (isChannel ? `${assetPrefix}/Voix_Off/${channelId}/${payload.voiceover}` : `${assetPrefix}/Voix_Off/${payload.voiceover}`);
+        const preVoiceAbs = path.resolve(USER_DATA_DIR, preVoiceRel.replace(/^\.\.\//, ''));
+        if (fs.existsSync(preVoiceAbs)) {
+            logAndSaveStep('step_init', 'Transcription Whisper de la voix off fournie...', 14,
+                'Analyse de la voix off et détection des espaces vides / silences avant de planifier les scènes.', 'info');
+            const transcript = await transcribeVoiceWithPauses(preVoiceAbs);
+            if (transcript && transcript.segments?.length) {
+                checkpoint.voiceTranscript = transcript;
+                payload.voiceTranscript = transcript;
+                saveCheckpoint(checkpointPath, checkpoint);
+                logAndSaveStep('step_init', 'Voix transcrite avec silences préservés', 14,
+                    `${transcript.segments.length} segment(s) et ${transcript.pauses.length} espace(s) vide(s) détecté(s).`, 'success');
+            }
+        }
+    }
+
     let plan = checkpoint.plan;
 
-    // VÉRIFICATION PRIORITAIRE : Feuille de route validée par l'utilisateur
+    // Plan de production interne : créé ici, dans le processus, à partir du brief,
+    // des réglages utilisateur, de la recherche et des skills routés.
     if (!plan) {
         let roadmapContent = payload.roadmapContent;
         if (!roadmapContent || typeof roadmapContent !== 'string' || roadmapContent.length < 50) {
-            const currentRoadmap = getRoadmap();
-            if (currentRoadmap && currentRoadmap.exists && currentRoadmap.content && currentRoadmap.content.length > 50 && !currentRoadmap.content.startsWith('<!-- FEUILLE DE ROUTE RÉINITIALISÉE')) {
-                roadmapContent = currentRoadmap.content;
+            logAndSaveStep('step_init', 'Analyse du brief et préparation du plan de production...', 15,
+                'Lecture du prompt, du script, des réglages visuels et audio, puis sélection des skills et scripts adaptés.', 'info');
+            const { generateRoadmap } = require('./roadmap_generator.cjs');
+            const roadmapResult = await generateRoadmap({
+                ...payload,
+                preferredAi,
+                providerAffinity,
+                onProviderFailure: ({ provider, model, error }) => logAndSaveStep(
+                    'step_init',
+                    `Plan · ${provider}${model ? ` (${model})` : ''} en échec — bascule`,
+                    16,
+                    `${provider} n’a pas répondu pour le plan : ${error}. Le Kombo essaie le moteur suivant.`,
+                    'warning'
+                ),
+                onProviderSuccess: ({ provider, model }) => {
+                    checkpoint.providerAffinity = providerAffinity.providerId;
+                    logAndSaveStep('step_init', `Plan · ${provider} actif`, 17,
+                        `Réponse plan reçue de ${provider}${model ? ` (${model})` : ''}.`, 'info');
+                },
+                researchBrief,
+                internalOnly: true
+            });
+            if (!roadmapResult?.success || typeof roadmapResult.content !== 'string') {
+                throw new Error('Le directeur IA n’a pas pu préparer un plan de production exploitable.');
             }
+            roadmapContent = roadmapResult.content;
+            payload.loadedSkills = roadmapResult.skillsLoaded || [];
+            payload.storyboardEngine = roadmapResult.engineUsed || '';
+            payload.roadmapContent = roadmapContent;
+            checkpoint.payload = { ...checkpoint.payload, ...payload };
+            checkpoint.researchBrief = roadmapResult.researchBrief || researchBrief;
+            saveCheckpoint(checkpointPath, checkpoint);
+            logAndSaveStep('step_init', 'Plan de production préparé par l’IA', 18,
+                `Direction générée par ${roadmapResult.engineUsed || 'le moteur IA'} : ${roadmapResult.discoveredAssetsCount || 0} asset(s) local(aux) pertinent(s) vérifié(s).`, 'success');
         }
 
         if (roadmapContent) {
@@ -1016,17 +1272,17 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
             try {
                 parsedRoadmap = parseRoadmapMarkdown(roadmapContent);
             } catch (rmErr) {
-                throw new Error(`Le storyboard validé est illisible : ${rmErr.message}`);
+                throw new Error(`Le plan de production est illisible : ${rmErr.message}`);
             }
             if (!parsedRoadmap || !Array.isArray(parsedRoadmap.scenes) || parsedRoadmap.scenes.length === 0) {
-                throw new Error('Le storyboard validé ne contient aucun moment exploitable. Aucune autre histoire ne sera générée à sa place.');
+                throw new Error('Le plan de production IA ne contient aucun moment exploitable. Aucune scène générique ne sera inventée à sa place.');
             }
             const knownScripts = new Set(projectScriptCatalog.map(script => script.file));
             parsedRoadmap.requiredScripts = (parsedRoadmap.requiredScripts || []).filter(script => knownScripts.has(script.file));
             plan = parsedRoadmap;
             checkpoint.plan = plan;
             saveCheckpoint(checkpointPath, checkpoint);
-            logAndSaveStep('step_init', 'Plan narratif issu du storyboard validé !', 18, `Storyboard appliqué : "${plan.title}" (${plan.scenes.length} scènes)`, 'success');
+            logAndSaveStep('step_init', 'Plan de production enregistré', 19, `Plan prêt : "${plan.title}" (${plan.scenes.length} moments directeurs).`, 'success');
         }
     } else if (plan && plan.scenes && plan.scenes.length > 0) {
         logAndSaveStep('step_init', 'Plan restauré depuis le point de contrôle', 18, `[Reprise] Plan réutilisé : "${plan.title}" (${plan.scenes.length} scènes)`, 'success');
@@ -1034,14 +1290,25 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
 
     if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length === 0) {
         throw new Error(isResumeRun
-            ? 'La reprise est impossible : le checkpoint ne contient aucun plan de scènes ni storyboard validé. Retourne au formulaire et valide un nouveau storyboard.'
-            : 'Aucun storyboard valide n’est disponible dans la demande de création. La vidéo n’a pas été lancée. Retourne au storyboard et valide ses scènes.');
+            ? 'La reprise est impossible : le checkpoint ne contient pas de plan de production. Le directeur IA doit régénérer le plan depuis le formulaire.'
+            : 'Le directeur IA n’a pas fourni de plan de production valide. La création est interrompue sans inventer de scènes de remplacement.');
+    }
+    if (!userRequestsThreeD(prompt, customScript, payload.style, payload.template)) {
+        const roadmapDirection = [plan.concept, plan.visualDirection?.styleName, plan.visualDirection?.style_name,
+            ...(plan.moments || []).flatMap(moment => [moment.label, moment.purpose, moment.content, moment.visualTreatment]),
+            ...(plan.scenes || []).flatMap(scene => [scene.visualFormat, scene.concept, scene.visualTreatment, scene.purpose]),
+            ...(plan.requiredSkills || []).map(skill => typeof skill === 'string' ? skill : skill.name),
+            ...(plan.requiredScripts || []).map(script => typeof script === 'string' ? script : script.file)
+        ];
+        if (userRequestsThreeD(...roadmapDirection)) {
+            throw new Error('Le plan de production propose de la 3D alors que le prompt et le style ne la demandent pas. Aucun moteur 3D ne sera lancé.');
+        }
     }
     if (Array.isArray(plan.requiredSkills) && plan.requiredSkills.length) {
-        const routed = loadRequestedSkillDirectives(plan.requiredSkills);
+        const routed = loadRequestedSkillDirectives(plan.requiredSkills, { compact: true, maxPerSkill: 2000, maxTotalChars: 9000 });
         if (routed.names.length) {
-            skillsDirectives += `\n\n=== SKILLS ROUTÉS PAR LE STORYBOARD — EXIGENCES OBLIGATOIRES ===\n${routed.text}`;
-            logAndSaveStep('step_init', 'Application des skills routés par le storyboard', 19, `Fichiers SKILL.md complets et guides Markdown liés chargés (${routed.text.length} caractères) : ${routed.names.join(', ')}`, 'info');
+            skillsDirectives += `\n\n=== SKILLS RETENUS POUR LE PLAN DE PRODUCTION (CONDENSÉS) ===\n${routed.text}`;
+            logAndSaveStep('step_init', 'Application des skills retenus pour cette vidéo', 19, `Directives ciblées chargées (${routed.text.length} caractères) : ${routed.names.join(', ')}`, 'info');
         }
     }
     const scriptDescriptions = new Map(projectScriptCatalog.map(script => [script.file, script.description]));
@@ -1120,6 +1387,14 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
                         voiceDurationSeconds = Math.max(8.0, Math.round((wordsCount / 2.5) * 10) / 10);
                     }
                     checkpoint.voice = { done: true, path: generatedVoiceRelPath, duration: voiceDurationSeconds };
+                    if (!checkpoint.voiceTranscript) {
+                        const ttsTranscript = await transcribeVoiceWithPauses(fullVoicePath);
+                        if (ttsTranscript && ttsTranscript.segments?.length) {
+                            checkpoint.voiceTranscript = ttsTranscript;
+                            logAndSaveStep('step_voice', 'Transcription Whisper & silences analysés', 39,
+                                `${ttsTranscript.segments.length} segment(s) et ${ttsTranscript.pauses.length} pause(s) détecté(s) avant génération des scènes.`, 'info');
+                        }
+                    }
                     saveCheckpoint(checkpointPath, checkpoint);
                     logAndSaveStep('step_voice', 'Voix off générée et mesurée avec succès !', 38, `Voix générée : ${voiceFile} (${voiceDurationSeconds.toFixed(1)}s)`, 'success');
                 } else {
@@ -1203,7 +1478,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
             `Aucun nouveau téléchargement : checkpoint déjà validé. Ressources réutilisées : ${cachedAssetNames.join(', ') || 'aucun asset externe requis'}.`, 'info');
     } else {
         logAndSaveStep('step_assets', 'Analyse des ressources nécessaires', 42,
-            `Contrôle des assets du storyboard, des fichiers fournis et des ressources déjà présentes avant tout téléchargement.`, 'info');
+            `Contrôle des besoins du plan, des fichiers fournis et des ressources déjà présentes avant tout téléchargement.`, 'info');
 
         // Capture Web
         let detectedUrl = null;
@@ -1383,7 +1658,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
                 }
             }
         } else {
-            logAndSaveStep('step_assets', 'Aucun blason de club identifié', 44, 'Aucun club reconnu dans le prompt ou le storyboard ; aucun téléchargement de logo sportif lancé.', 'info');
+            logAndSaveStep('step_assets', 'Aucun blason de club identifié', 44, 'Aucun club reconnu dans le prompt ou le plan de production ; aucun téléchargement de logo sportif lancé.', 'info');
         }
 
         // Drapeaux
@@ -1431,9 +1706,22 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         const preparedAssetCount = downloadedBrandLogos.length + downloadedFootballLogos.length +
             Number(Boolean(downloadedLogoPath && downloadedBrandLogos.length === 0)) +
             Number(Boolean(downloadedFlagPath)) + Number(Boolean(downloadedMapPath)) + Number(Boolean(downloadedWebCapturePath));
-        logAndSaveStep('step_assets', 'Recherche des assets terminée', 50,
-            `${preparedAssetCount} asset(s) externe(s) prêt(s) ou réutilisé(s) ; ${userUploadedAssets.length} asset(s) fourni(s) par l’utilisateur. Si la recherche a été rapide, aucun téléchargement externe n’était nécessaire ou les fichiers étaient déjà disponibles.`,
+        const totalUsableAssets = preparedAssetCount + userUploadedAssets.length;
+        logAndSaveStep('step_assets',
+            totalUsableAssets > 0 ? `${totalUsableAssets} ressource(s) prête(s)` : 'Aucune ressource externe requise',
+            50,
+            totalUsableAssets > 0
+                ? `${preparedAssetCount} asset(s) externe(s) téléchargé(s)/réutilisé(s) ; ${userUploadedAssets.length} asset(s) fourni(s) par l’utilisateur.`
+                : `Aucun téléchargement externe requis pour ce sujet (0 fichier téléchargé).`,
             'info');
+        updateStepState(
+            'step_assets',
+            totalUsableAssets > 0 ? 'completed' : 'skipped',
+            totalUsableAssets > 0 ? `${totalUsableAssets} prêt(s)` : 'Aucun requis',
+            totalUsableAssets > 0
+                ? `${preparedAssetCount} téléchargé(s)/réutilisé(s), ${userUploadedAssets.length} fourni(s).`
+                : 'Aucun téléchargement externe requis pour cette vidéo.'
+        );
         checkpoint.assets = {
             done: true,
             downloaded: {
@@ -1495,7 +1783,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
             }
             const localBroll = localScan.matchedAssets.find(asset => /\.(?:mp4|webm)$/i.test(asset.name) && queryWords.some(word => normalizeText(asset.name).includes(word)));
             if (localBroll) {
-                logAndSaveStep('step_assets', 'B-roll local pertinent réutilisé', 50, `${localBroll.name} correspond à la recherche storyboard « ${query} » ; aucun téléchargement doublon.`, 'success');
+                logAndSaveStep('step_assets', 'B-roll local pertinent réutilisé', 50, `${localBroll.name} correspond à la recherche du plan « ${query} » ; aucun téléchargement doublon.`, 'success');
                 continue;
             }
             try {
@@ -1600,18 +1888,21 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     checkpoint.scenes = Array.isArray(checkpoint.scenes) ? checkpoint.scenes : [];
     const totalScenes = plan.scenes && plan.scenes.length ? plan.scenes.length : 3;
 
-    // Calibrer les timecodes de chaque scène sur la durée totale réelle
-    const sceneSlice = totalVideoDuration / totalScenes;
-    plan.scenes.forEach((sc, idx) => {
-        if (sc.timeStart === undefined || sc.timeStart === null) {
-            sc.timeStart = Math.round(idx * sceneSlice * 10) / 10;
-        }
-        if (sc.timeEnd === undefined || sc.timeEnd === null) {
-            sc.timeEnd = Math.round((idx + 1) * sceneSlice * 10) / 10;
-        }
-    });
+    // Calibrer les timecodes sur la durée réelle. Certains storyboards IA
+    // renvoient la même tranche pour toutes les scènes (ex. 0–4 s) ; des
+    // plages qui se chevauchent ne peuvent pas piloter une timeline correcte.
+    const timingNormalization = normalizeSceneTimings(plan.scenes, totalVideoDuration);
+    if (timingNormalization.changed) {
+        checkpoint.scenes = Array.isArray(checkpoint.scenes)
+            ? checkpoint.scenes.map(scene => scene ? { ...scene, done: false } : scene)
+            : [];
+        checkpoint.plan = plan;
+        saveCheckpoint(checkpointPath, checkpoint);
+        logAndSaveStep('step_init', 'Timecodes du plan recalés', 20,
+            `Les plages du plan se chevauchaient ou ne couvraient pas la durée ${totalVideoDuration}s. Les ${totalScenes} moments ont été répartis sans chevauchement sur la durée totale.`, 'warning');
+    }
 
-    const needsThreeD = videoRequiresThreeD(prompt, plan);
+    const needsThreeD = userRequestsThreeD(prompt, customScript, payload.style, payload.template);
     const userRequestedOnScreenText = /\b(?:texte|titre|slogan|mot(?:s)? a l['’ ]?ecran|afficher|inscription|legende|typographie)\b/i.test(normalizeText(prompt));
     if (!userRequestedOnScreenText && !hasVoice) {
         plan.scenes.forEach(scene => {
@@ -1668,10 +1959,15 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
 
         let sceneCode = null;
         const sceneAssets = filterAssetsForScene(availableAssetsList, currentScPlan);
-        const explicitBrandNames = /\b(?:twitter|openai|chatgpt|claude|anthropic|ebay|paypal|spacex|tesla|nasa|apple|google|microsoft|amazon|meta|netflix|nvidia|stripe|nike|rolex|spotify|x)\b/i;
+        const explicitBrandNames = /\b(?:twitter|openai|chatgpt|claude|anthropic|ebay|paypal|spacex|tesla|nasa|apple|google|microsoft|amazon|meta|netflix|nvidia|stripe|nike|rolex|spotify|x|real madrid|barcelona|barça|bayern(?: munich)?|juventus|juve|ac milan|inter(?: milan)?|manchester city|manchester united|liverpool|arsenal|chelsea|psg|paris saint-germain)\b/i;
         const explicitLogoRequest = /\b(?:logo|logotype|blason|embleme|marque)\b/i.test(prompt);
-        const allowLogos = explicitLogoRequest && explicitBrandNames.test(prompt) || Boolean(payload.channelBrandKit);
-        let repairFeedback = '';
+        const approvedFootballLogo = explicitBrandNames.test(prompt)
+            && /(?:Logos[\\/]Football|blason|logo)/i.test(sceneAssets.lines.join('\n'));
+        const allowLogos = (explicitLogoRequest && explicitBrandNames.test(prompt))
+            || approvedFootballLogo
+            || Boolean(payload.channelBrandKit);
+        const auditFeedback = checkpoint.sceneRepairFeedback?.[String(scNum)] || '';
+        let repairFeedback = auditFeedback;
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
                 sceneCode = await generateSceneCodeWithGemini({
@@ -1691,16 +1987,28 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
                     researchSummary: researchBrief?.summary || '',
                     requiredScripts: plan.requiredScripts || [],
                     channelBrandKit: payload.channelBrandKit || null,
+                    channelBrandMarkdown: payload.channelBrandMarkdown || '',
+                    montageMode,
                     hasVoice,
                     hasSfx,
                     preferredAi,
+                    providerAffinity,
                     onProviderFailure: ({ provider, model, error }) => logAndSaveStep(
                         'step_scenes',
-                        `Modèle ${provider}${model ? ` (${model})` : ''} en échec — bascule vers le suivant`,
-                        checkpoint.progress || scenePercent,
-                        `${provider} n’a pas répondu correctement : ${error}. Le Kombo essaie le fournisseur suivant.`,
+                        preferredAi === 'kombo'
+                            ? `Scène ${scNum}/${totalScenes} · ${provider} indisponible, bascule...`
+                            : `Scène ${scNum}/${totalScenes} · ${provider} en échec`,
+                        scenePercent,
+                        preferredAi === 'kombo'
+                            ? `[Scène ${scNum}/${totalScenes}] ${provider}${model ? ` (${model})` : ''} n’a pas répondu : ${error}. Bascule automatique sur le moteur suivant.`
+                            : `[Scène ${scNum}/${totalScenes}] ${provider}${model ? ` (${model})` : ''} a échoué : ${error}.`,
                         'warning'
                     ),
+                    onProviderSuccess: ({ provider, model }) => {
+                        checkpoint.providerAffinity = providerAffinity.providerId;
+                        logAndSaveStep('step_scenes', `Scène ${scNum}/${totalScenes} · ${provider} actif`, scenePercent,
+                            `[Scène ${scNum}/${totalScenes}] Réponse reçue de ${provider}${model ? ` (${model})` : ''}.`, 'success');
+                    },
                     videoTitle: plan.title || payload.prompt,
                     originalPrompt: prompt,
                     originalScript: customScript,
@@ -1720,7 +2028,7 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
                 logAndSaveStep('step_scenes', `Correction automatique de la scène ${scNum}`, scenePercent,
                     `Le premier résultat a été refusé par le contrôle d'assets/rendu : ${violations.join('; ')}. Nouvelle demande ciblée à l'IA.`, 'warning');
             } catch (scErr) {
-                if (attempt === 1 || !repairFeedback) {
+                if (attempt === 1 || !repairFeedback || (auditFeedback && attempt === 0)) {
                     throw new Error(`Échec de génération de la scène ${scNum}/${totalScenes} : ${scErr.message}. La vidéo est interrompue, aucune scène de remplacement ne sera inventée.`);
                 }
             }
@@ -1747,6 +2055,10 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
             gsapTimelineCode: sceneCode.gsapTimelineCode || '',
             done: true
         };
+        if (checkpoint.sceneRepairFeedback) {
+            delete checkpoint.sceneRepairFeedback[String(scNum)];
+            if (Object.keys(checkpoint.sceneRepairFeedback).length === 0) delete checkpoint.sceneRepairFeedback;
+        }
 
         saveCheckpoint(checkpointPath, checkpoint);
         const sceneDoneLog = hasVoice
@@ -1844,7 +2156,9 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     // Rassemblement du code de toutes les scènes générées
     const allScenesHtml = checkpoint.scenes.map(s => s.htmlContent).join('\n');
     const allScenesCss = checkpoint.scenes.map(s => s.customCss).join('\n');
-    const allScenesGsap = checkpoint.scenes.map(s => s.gsapTimelineCode).join('\n');
+    const allScenesGsap = buildSceneScriptBundle(checkpoint.scenes);
+    const studioPort = Number(process.env.ACTIVE_STUDIO_PORT || process.env.PORT) || 3000;
+    const localGsapUrl = `http://localhost:${studioPort}/node_modules/gsap/dist/gsap.min.js`;
 
     const finalHtml = `<!DOCTYPE html>
 <html lang="fr">
@@ -1856,8 +2170,8 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@1,600;1,700&family=JetBrains+Mono:wght@600;700;800&family=Montserrat:wght@800;900&display=swap" rel="stylesheet">
-    <!-- GSAP 3.12.5 -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+    <!-- GSAP embarqué avec l'application : pas de CDN requis pour la timeline -->
+    <script src="${localGsapUrl}"></script>
     <!-- AnimeJS 3.2.2 (Support universel micro-animations, ressorts & compteurs) -->
     <script src="https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.min.js"></script>
     <!-- Tailwind CSS CDN -->
@@ -2255,12 +2569,23 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         }
         const tl = gsap.timeline({ paused: false });
         window.tl = tl;
+        // Garde-fou GSAP : si une scène appelle tl.call(fn, time) sans null en 2e argument,
+        // convertir automatiquement le 2e argument non-tableau en position pour éviter CreateListFromArrayLike.
+        const __nativeTlCall = tl.call.bind(tl);
+        tl.call = (callback, params, position) => {
+            if (params !== null && params !== undefined && !Array.isArray(params)) {
+                return __nativeTlCall(callback, null, params);
+            }
+            return __nativeTlCall(callback, params, position);
+        };
 
         // Animations GSAP des scènes
         try {
             ${allScenesGsap}
         } catch(e) {
+            window.__MARVID_SCENE_RUNTIME_ERROR = String(e?.stack || e);
             console.error("Erreur GSAP :", e);
+            throw e;
         }
 
         ${needsThreeD ? buildThreeSceneRuntime(threeSceneConfigs, width, height, `${prompt} ${plan.concept || ''} ${(plan.scenes || []).map(sc => sc.concept || '').join(' ')}`) : ''}
@@ -2505,19 +2830,26 @@ async function runAiVideoPipeline(payload, onProgress = () => { }) {
         execFile(process.execPath, [checkerPath, relVideoPath], {
             timeout: 90000,
             windowsHide: true,
-            maxBuffer: 1024 * 1024
+            maxBuffer: 1024 * 1024,
+            env: process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env
         }, (checkErr, stdout, stderr) => {
             const report = [stdout, stderr].filter(Boolean).join('\n').trim();
             if (checkErr) {
-                // Le contrôle intervient après assemblage : sans diagnostic de scène
-                // fiable, invalider les scènes du checkpoint pour qu'une reprise les
-                // régénère au lieu de réassembler éternellement les mêmes défauts.
-                if (Array.isArray(checkpoint.scenes) && /cadre|zone sûre|contraste|validation 3d/i.test(report)) {
-                    checkpoint.scenes = checkpoint.scenes.map(scene => scene ? { ...scene, done: false } : scene);
+                // Une vraie erreur visuelle invalide uniquement les scènes citées
+                // dans le rapport et garde le diagnostic comme consigne de reprise.
+                const isSceneContentFailure = /(?:probl[eè]me\(s\) de contraste|contr[oô]le du cadre refus[eé]|validation 3d refus[eé]|aucun mod[eè]le webgl r[eé]ellement dessin[eé])/i.test(report);
+                if (Array.isArray(checkpoint.scenes) && isSceneContentFailure) {
+                    const repairMap = buildSceneRepairMap(report, checkpoint.scenes.length);
+                    const targetIds = repairMap.sceneIds;
+                    checkpoint.sceneRepairFeedback = { ...(checkpoint.sceneRepairFeedback || {}), ...repairMap.feedback };
+                    checkpoint.scenes = checkpoint.scenes.map((scene, index) => {
+                        const sceneId = index + 1;
+                        return scene && targetIds.includes(sceneId) ? { ...scene, done: false } : scene;
+                    });
                     checkpoint.finalAuditFailedAt = new Date().toISOString();
                     saveCheckpoint(checkpointPath, checkpoint);
-                    logAndSaveStep('step_final', 'Scènes invalidées pour correction à la reprise', 99,
-                        'Le contrôle a refusé le rendu. La reprise régénérera les scènes avant un nouvel assemblage.', 'warning');
+                    logAndSaveStep('step_final', 'Scènes concernées à corriger', 99,
+                        `Le contrôle a refusé la composition. ${targetIds.length} scène(s) concernée(s) seront régénérées avec le diagnostic précis à la reprise.`, 'warning');
                 }
                 logAndSaveStep('step_final', 'Validation visuelle refusée ou contrôle indisponible', 99,
                     report || `Le contrôle automatique n’a pas pu s’exécuter : ${checkErr.message}`, 'warning');
@@ -2560,5 +2892,9 @@ module.exports = {
     runAiVideoPipeline,
     parseTimestampedScript,
     getCheckpointPath,
-    loadCheckpoint
+    loadCheckpoint,
+    sanitizeSceneCode,
+    normalizeSceneTimings,
+    buildSceneScriptBundle,
+    buildSceneRepairMap
 };

@@ -231,6 +231,15 @@
         .terminal-action-btn:hover { background: rgba(255,255,255,.1); }
         .terminal-action-btn.primary { background: #b91c1c; border-color: #dc2626; color: white; }
         .terminal-action-btn:disabled { opacity: .55; cursor: wait; }
+        .resume-generation-btn {
+            display: none; align-items: center; justify-content: center; flex: 0 0 auto;
+            min-height: 40px; padding: 0 16px; border: 1px solid rgba(255,255,255,.24);
+            border-radius: 7px; background: rgba(255,255,255,.06); color: #fff;
+            font: 650 13px/1 'Inter', sans-serif; white-space: nowrap; cursor: pointer;
+            transition: border-color .16s ease, background .16s ease;
+        }
+        .resume-generation-btn:hover { border-color: #ef4444; background: rgba(185,28,28,.18); }
+        .resume-generation-btn:disabled { opacity: .55; cursor: wait; }
         .debug-result {
             display: none;
             max-height: 34%;
@@ -540,6 +549,10 @@
         .completion-bar.show {
             display: flex;
         }
+        @media (max-width: 640px) {
+            .completion-bar.show { align-items: flex-start; flex-direction: column; gap: 14px; }
+            .completion-bar #completionActions { width: 100%; }
+        }
 
         @keyframes fadeIn {
             from { opacity: 0; transform: translateY(6px); }
@@ -664,6 +677,7 @@
                     </div>
                 </div>
                 <div class="terminal-actions">
+                    <button type="button" class="terminal-action-btn" id="btnCopyAllLogs" onclick="copyFullProcessLog()">Copier tout le journal</button>
                     <button type="button" class="terminal-action-btn" id="btnCopyErrors" onclick="copyProcessErrors()">Copier les erreurs</button>
                     <button type="button" class="terminal-action-btn primary" id="btnDebugProcess" onclick="debugVideoProcess()">Diagnostiquer</button>
                 </div>
@@ -683,8 +697,8 @@
                 </div>
             </div>
             <div style="display:flex; align-items:center; gap:10px;" id="completionActions">
-                <button type="button" id="btnResumeCreation" onclick="resumeCreation()" style="display:none; background:#ef4444; border:1px solid #dc2626; color:#fff; border-radius:6px; padding:10px 18px; font-size:13px; font-weight:700; cursor:pointer; align-items:center; gap:8px;">
-                    <span>▶ Reprendre la génération</span>
+                <button type="button" class="resume-generation-btn" id="btnResumeCreation" onclick="resumeCreation()">
+                    <span>Reprendre la vidéo</span>
                 </button>
                 <a href="#" class="btn-open-studio" id="btnGoStudio">
                     <span>Ouvrir dans le Studio</span>
@@ -724,6 +738,26 @@
             const selected = marked.length || errorsOnly ? marked : lines;
             return selected.map(line => [...line.children].map(el => el.textContent.trim()).filter(Boolean).join(' ')).join('\n').trim();
         }
+
+        window.copyFullProcessLog = async function() {
+            const box = document.getElementById('terminalBox');
+            const lines = [...(box?.querySelectorAll('.terminal-line') || [])];
+            const text = lines.map(line => [...line.children].map(el => el.textContent.trim()).filter(Boolean).join(' ')).join('\n').trim() || 'Aucune entrée de journal disponible.';
+            const button = document.getElementById('btnCopyAllLogs');
+            try {
+                if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+                else {
+                    const area = document.createElement('textarea'); area.value = text;
+                    area.style.position = 'fixed'; area.style.opacity = '0'; document.body.appendChild(area);
+                    area.select(); const ok = document.execCommand('copy'); area.remove();
+                    if (!ok) throw new Error('Le navigateur a refusé la copie.');
+                }
+                if (button) { button.textContent = 'Journal copié'; setTimeout(() => button.textContent = 'Copier tout le journal', 1800); }
+            } catch (err) {
+                const panel = document.getElementById('debugResult');
+                panel.textContent = `Copie impossible : ${err.message}`; panel.classList.add('show');
+            }
+        };
 
         window.copyProcessErrors = async function() {
             const text = getProcessErrorText() || 'Aucune erreur ni entrée de journal disponible.';
@@ -803,21 +837,30 @@
             });
         }
 
-        function setStepDomState(stepId, state, statusText) {
+        function setStepDomState(stepId, state, statusText, descText = null) {
             const item = document.getElementById(`step_item_${stepId}`);
             const icon = document.getElementById(`icon_${stepId}`);
             const tag = document.getElementById(`status_${stepId}`);
             if (!item) return;
 
-            item.classList.remove('pending', 'active', 'completed');
-            item.classList.add(state);
+            const cssState = state === 'skipped' ? 'completed' : state;
+            item.classList.remove('pending', 'active', 'completed', 'error');
+            item.classList.add(cssState);
 
             if (tag && statusText) tag.textContent = statusText;
+            if (descText) {
+                const descEl = item.querySelector('.step-desc');
+                if (descEl) descEl.textContent = descText;
+            }
 
             if (state === 'completed') {
                 if (icon) icon.innerHTML = '✓';
+            } else if (state === 'skipped') {
+                if (icon) icon.innerHTML = '–';
             } else if (state === 'active') {
                 if (icon) icon.innerHTML = '<span class="loading-dots" role="status" aria-label="Étape en cours"><i></i><i></i><i></i></span>';
+            } else if (state === 'error') {
+                if (icon) icon.innerHTML = '✕';
             }
         }
 
@@ -852,7 +895,7 @@
             const isMonitoringMode = Boolean(queryJobId || queryVideo);
 
             if (!isMonitoringMode) {
-                // Mode nouvelle création : charger les paramètres depuis create_video.html
+                // Mode nouvelle création : charger les réglages sauvegardés par le formulaire.
                 const raw = localStorage.getItem('vibeeditor_pending_creation');
                 if (raw) {
                     try { 
@@ -863,18 +906,7 @@
                 if (!payload || !payload.prompt) {
                     logToTerminal('❌ Aucune configuration reçue. Aucune vidéo ne sera créée.', 'error');
                     updateProgress(0, 'Création impossible');
-                    showResumeBar('Création impossible — vidéo non créée', 'Aucun prompt ou réglage de création n’a été transmis. Retourne au formulaire et relance la création.');
-                    const retryButton = document.getElementById('btnResumeCreation');
-                    if (retryButton) retryButton.style.display = 'none';
-                    return;
-                }
-                const sceneTableExists = typeof payload.roadmapContent === 'string'
-                    && /Découpage Séquentiel/i.test(payload.roadmapContent)
-                    && /\|\s*\*\*1\*\*\s*\|/.test(payload.roadmapContent);
-                if (!payload.isClient && !sceneTableExists) {
-                    logToTerminal('❌ Le storyboard validé n’a pas été transmis. Aucun appel de création n’a été envoyé au serveur.', 'error');
-                    updateProgress(0, 'Storyboard manquant');
-                    showResumeBar('Création suspendue — storyboard manquant', 'Le storyboard validé est absent de cette demande. Retourne au formulaire, rouvre le storyboard et valide-le à nouveau.');
+                    showResumeBar('Création impossible — vidéo non créée', 'Aucun prompt ou réglage de création n’a été transmis. Retourne au formulaire et relance la création.', false);
                     const retryButton = document.getElementById('btnResumeCreation');
                     if (retryButton) retryButton.style.display = 'none';
                     return;
@@ -930,6 +962,7 @@
                 logToTerminal(`Reprise du suivi pour la vidéo en cours : ${queryVideo || queryJobId}`, 'info');
             } else {
                 logToTerminal(`Connexion au serveur et démarrage du pipeline IA...`, 'info');
+                logToTerminal('Le directeur IA va analyser le brief et les réglages, puis préparer le plan de production dans le processus.', 'info');
 
                 try {
                     const startRes = await fetch('/api/create-video-start', {
@@ -957,7 +990,7 @@
                 } catch(startErr) {
                     logToTerminal(`Échec du démarrage du pipeline : ${startErr.message}`, 'error');
                     updateProgress(0, 'Impossible de démarrer');
-                    showResumeBar('Échec du démarrage — vidéo non créée', startErr.message);
+                    showResumeBar('Échec du démarrage — vidéo non créée', startErr.message, false);
                     const retryButton = document.getElementById('btnResumeCreation');
                     if (retryButton) retryButton.style.display = 'none';
                     return;
@@ -978,6 +1011,10 @@
 
                     const statusRes = await fetch(statusUrl);
                     const statusData = await statusRes.json();
+                    if (statusData.videoUrl) {
+                        currentVideoPath = statusData.videoUrl;
+                        targetVideoPath = statusData.videoUrl;
+                    }
 
                     // Mise à jour de la liste des vraies étapes dès qu'elle arrive du backend
                     if (statusData.steps && Array.isArray(statusData.steps) && statusData.steps.length > 0) {
@@ -995,8 +1032,12 @@
                         lastLogIndex = statusData.logs.length;
                     }
 
-                    // Mettre à jour l'étape courante dans le DOM
-                    if (statusData.currentStep && currentSteps.length > 0) {
+                    // Mettre à jour l'étape courante et les statuts réels dans le DOM
+                    if (Array.isArray(statusData.steps) && statusData.steps.some(s => s.status)) {
+                        statusData.steps.forEach(s => {
+                            setStepDomState(s.id, s.status || 'pending', s.statusText || 'En attente', s.desc || null);
+                        });
+                    } else if (statusData.currentStep && currentSteps.length > 0) {
                         const curIdx = currentSteps.findIndex(s => s.id === statusData.currentStep);
                         if (curIdx !== -1) {
                             for (let k = 0; k < curIdx; k++) {
@@ -1024,7 +1065,10 @@
                         logToTerminal(`⚠️ Création interrompue. Les étapes précédentes (voix, assets, scènes) sont sauvegardées.`, 'warning');
                         isCompleted = true;
                         updateProgress(statusData.progress || 35, statusData.phaseLabel || 'Création interrompue — Prête à reprendre');
-                        showResumeBar('Création Interrompue', 'Les étapes déjà validées sont conservées. Vous pouvez reprendre la création dès maintenant.');
+                        const resumable = statusData.canResume === true;
+                        showResumeBar('Création Interrompue', resumable
+                            ? 'Les étapes sauvegardées dans le checkpoint sont prêtes à reprendre.'
+                            : 'Le checkpoint ne contient pas les informations nécessaires à une reprise. Retourne à Création pour relancer la vidéo.', resumable);
                         return;
                     } else if (statusData.status === 'error') {
                         logToTerminal(`❌ Erreur du pipeline : ${statusData.error}`, 'error');
@@ -1032,7 +1076,10 @@
                         updateProgress(statusData.progress || 20, 'Génération interrompue');
                         const curStep = document.getElementById(`step_item_${statusData.currentStep || 'step_prompt'}`);
                         if (curStep) curStep.classList.add('error');
-                        showResumeBar('Échec de génération — vidéo non créée', `Cause : ${statusData.error || 'une erreur est survenue'}. Corrige la cause puis réessaie.`);
+                        const resumable = statusData.canResume === true;
+                        showResumeBar('Échec de génération — vidéo non créée', resumable
+                            ? `Cause : ${statusData.error || 'une erreur est survenue'}. Le checkpoint peut reprendre au point d’arrêt.`
+                            : `Cause : ${statusData.error || 'une erreur est survenue'}. Le checkpoint ne contient pas les informations nécessaires à la reprise.`, resumable);
                         return;
                     }
                 } catch(pollErr) {
@@ -1091,7 +1138,7 @@
             }
         }
 
-        function showResumeBar(title, subtext) {
+        function showResumeBar(title, subtext, canResume = true) {
             const completionBar = document.getElementById('completionBar');
             if (!completionBar) return;
             completionBar.style.background = 'rgba(239, 68, 68, 0.1)';
@@ -1107,9 +1154,9 @@
             if (subtextEl) subtextEl.textContent = subtext;
             const btnResume = document.getElementById('btnResumeCreation');
             if (btnResume) {
-                btnResume.style.display = 'inline-flex';
+                btnResume.style.display = canResume ? 'inline-flex' : 'none';
                 btnResume.disabled = false;
-                btnResume.innerHTML = '<span>▶ Reprendre la génération</span>';
+                btnResume.innerHTML = '<span>Reprendre la vidéo</span>';
             }
             const btnGoStudio = document.getElementById('btnGoStudio');
             if (btnGoStudio) btnGoStudio.style.display = 'none';
@@ -1150,8 +1197,14 @@
             } catch (err) {
                 logToTerminal(`Erreur lors de la reprise : ${err.message}`, "error");
                 if (btnResume) {
-                    btnResume.disabled = false;
-                    btnResume.innerHTML = '<span>▶ Réessayer la reprise</span>';
+                    if (/checkpoint|plan de scènes|plan de production/i.test(err.message)) {
+                        btnResume.style.display = 'none';
+                        const subtext = document.getElementById('completionSubtext');
+                        if (subtext) subtext.textContent = err.message;
+                    } else {
+                        btnResume.disabled = false;
+                        btnResume.innerHTML = '<span>Réessayer la reprise</span>';
+                    }
                 }
             }
         };

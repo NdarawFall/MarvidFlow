@@ -90,9 +90,9 @@
                     <span>1. Prompt Général</span>
                 </span>
                 <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                    <!-- Moteur IA fixé sur Kombo -->
-                    <div
-                        style="display: flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.05); padding: 3px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12);">
+                    <!-- Moteur IA fixé sur Kombo (cliquable pour régler l'ordre du Kombo) -->
+                    <div class="create-engine-picker" role="button" tabindex="0" onclick="openCreateVideoKomboModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCreateVideoKomboModal();}" aria-haspopup="dialog" aria-controls="createVideoKomboModal" title="Régler les fournisseurs du Kombo IA"
+                        style="display: flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.05); padding: 3px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12); cursor: pointer;">
                         <svg class="icon" viewBox="0 0 24 24" style="width: 13px; height: 13px; color: #3b82f6;">
                             <circle cx="12" cy="12" r="3"></circle>
                             <path
@@ -105,6 +105,13 @@
                     <span class="folder-badge"
                         style="background: rgba(255, 255, 255, 0.08); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.2);">Étape
                         1 / 2</span>
+                    <label class="switch-script-container" title="Activer pour coller un storyboard ou une fiche chaîne préparée avec une IA externe">
+                        <input type="checkbox" id="toggleExternalPrepCheckbox" onchange="toggleExternalPrepBlock(this.checked)">
+                        <span class="switch-script-track">
+                            <span class="switch-script-thumb"></span>
+                        </span>
+                        <span class="switch-script-label">Import IA externe</span>
+                    </label>
                     <!-- Switch pour activer/désactiver le script horodaté -->
                     <label class="switch-script-container" title="Activer pour renseigner un script scène par scène">
                         <input type="checkbox" id="toggleScriptCheckbox" onchange="toggleScriptBlock(this.checked)">
@@ -166,6 +173,30 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                         0 caractère
                     </span>
                 </div>
+            </section>
+        </div>
+
+        <!-- 1.TER IMPORT IA EXTERNE (STORYBOARD, ASSETS & FICHE CHAÎNE .MD) -->
+        <div class="script-collapsible-wrapper" id="externalPrepCollapsibleWrapper" style="display:none;">
+            <section class="prompt-card" style="border-left: 3px solid rgba(16, 185, 129, 0.5);">
+                <div class="prompt-header">
+                    <span class="prompt-title" style="color: #ffffff;">
+                        <span>Préparation IA externe (Storyboard & Fiche Chaîne .md)</span>
+                    </span>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" onclick="copyExternalStoryboardPrompt()" style="background:rgba(255,255,255,0.08);color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;">Copier le prompt Storyboard</button>
+                        <label style="background:rgba(255,255,255,0.08);color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;">
+                            Importer CHAIN_BRAND.md
+                            <input type="file" accept=".md,.txt" style="display:none;" onchange="importChainBrandMdFile(this)">
+                        </label>
+                    </div>
+                </div>
+                <textarea class="prompt-textarea" id="externalStoryboardInput"
+                    style="min-height: 110px; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px; margin-bottom: 10px;"
+                    placeholder="Optionnel : collez ici le Storyboard Markdown préparé avec Claude / ChatGPT / Grok (évite l'étape de planification IA dans l'app)..."></textarea>
+                <textarea class="prompt-textarea" id="externalChainBrandMdInput"
+                    style="min-height: 90px; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px;"
+                    placeholder="Optionnel : collez ici le contenu de votre fichier CHAIN_BRAND.md (branding, ton, format, règles de la chaîne)..."></textarea>
             </section>
         </div>
 

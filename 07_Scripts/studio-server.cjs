@@ -50,11 +50,13 @@ const { cleanupScratch, setVideoProcessLock } = require('./cleanup-scratch.cjs')
 
 // Registre des tâches de création vidéo en cours
 const activeCreationJobs = new Map();
+const youtubeDownloadJobs = new Map();
 
 // Détermination transparente du dossier de travail et de configuration :
 // En mode bureau / packagé : utilise le dossier utilisateur (ex: Documents/AutoFrame ou AppData)
 // En mode dev local : utilise le dossier racine du projet
 const USER_DATA_DIR = process.env.VIBE_USER_DATA || ROOT_DIR;
+const YOUTUBE_DOWNLOAD_DIR = path.join(USER_DATA_DIR, '01_Assets', 'Videos', 'YouTube');
 const CHANNELS_FILE = process.env.VIBE_USER_DATA
     ? path.join(USER_DATA_DIR, 'channels.json')
     : path.join(ROOT_DIR, '07_Scripts', 'channels.json');
@@ -66,6 +68,7 @@ const CHANNELS_FILE = process.env.VIBE_USER_DATA
         try { fs.mkdirSync(full, { recursive: true }); } catch (e) {}
     }
 });
+try { fs.mkdirSync(YOUTUBE_DOWNLOAD_DIR, { recursive: true }); } catch (error) { console.warn('Impossible de préparer le dossier des téléchargements YouTube :', error.message); }
 
 if (process.env.VIBE_USER_DATA && !fs.existsSync(CHANNELS_FILE)) {
     const legacyChannelsFile = path.join(ROOT_DIR, '07_Scripts', 'channels.json');
@@ -86,6 +89,48 @@ function resolveUserDataPath(relativePath) {
     return resolved;
 }
 
+function parseYoutubeTimecode(value) {
+    const raw = String(value || '').trim();
+    if (/^\d+(?:\.\d+)?$/.test(raw)) return Number(raw);
+    const parts = raw.split(':');
+    if (parts.length < 2 || parts.length > 3 || parts.some(part => !/^\d+(?:\.\d+)?$/.test(part))) return NaN;
+    if (parts.length === 2) return Number(parts[0]) * 60 + Number(parts[1]);
+    return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+}
+
+function validateYoutubePageUrl(value) {
+    let parsed;
+    try { parsed = new URL(String(value || '').trim()); } catch (_) { return ''; }
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (!['youtube.com', 'm.youtube.com', 'youtu.be', 'youtube-nocookie.com'].includes(host)) return '';
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.toString();
+}
+
+function safeYoutubeBaseName(title, id) {
+    const normalized = String(title || 'video-youtube').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 70) || 'video-youtube';
+    return `${normalized}_${String(id || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32)}.mp4`;
+}
+
+function isVideoCheckpointResumable(checkpoint) {
+    if (!checkpoint || typeof checkpoint !== 'object') return false;
+    const hasPlan = Array.isArray(checkpoint.plan?.scenes) && checkpoint.plan.scenes.length > 0;
+    let hasRoadmap = false;
+    const roadmapContent = checkpoint.payload?.roadmapContent;
+    if (typeof roadmapContent === 'string' && roadmapContent.trim()) {
+        try {
+            const parsed = require('./roadmap_generator.cjs').parseRoadmapMarkdown(roadmapContent);
+            hasRoadmap = (Array.isArray(parsed?.scenes) && parsed.scenes.length > 0)
+                || (Array.isArray(parsed?.moments) && parsed.moments.length > 0);
+        } catch (_) {}
+    }
+    const promptExists = Boolean(checkpoint.payload?.prompt || checkpoint.plan?.prompt || checkpoint.plan?.title);
+    // Le plan est généré dans le pipeline : un checkpoint pris avant cette étape
+    // reste reprenable tant qu'il conserve le prompt et les réglages d'origine.
+    return promptExists && (hasPlan || hasRoadmap || checkpoint.status === 'processing' || checkpoint.status === 'interrupted');
+}
+
 function markVideoCreationInterrupted(relativePath, error) {
     try {
         const draftPath = resolveUserDataPath(relativePath);
@@ -96,10 +141,11 @@ function markVideoCreationInterrupted(relativePath, error) {
         } catch (_) {}
         if (checkpoint.status === 'completed' && Number(checkpoint.progress) === 100) return;
         checkpoint.status = 'interrupted';
-        checkpoint.canResume = Boolean(checkpoint.payload || checkpoint.plan);
+        checkpoint.canResume = isVideoCheckpointResumable(checkpoint);
         checkpoint.progress = Math.min(95, Number(checkpoint.progress) || 5);
         checkpoint.phaseLabel = 'Création interrompue — reprise disponible';
         checkpoint.error = String(error?.message || error || 'Erreur inconnue');
+        checkpoint.lastError = checkpoint.error;
         checkpoint.lastUpdated = Date.now();
         checkpoint.logs = Array.isArray(checkpoint.logs) ? checkpoint.logs : [];
         checkpoint.logs.push({ time: new Date().toTimeString().split(' ')[0], text: `❌ Création interrompue : ${checkpoint.error}`, type: 'error' });
@@ -109,8 +155,10 @@ function markVideoCreationInterrupted(relativePath, error) {
             const title = String(checkpoint.payload?.prompt || path.basename(draftPath, '.html')).replace(/[<>]/g, '').slice(0, 120);
             fs.writeFileSync(draftPath, `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title></head><body><script>window.VIDEO_CONFIG={title:${JSON.stringify(title)},status:"interrupted",processUrl:${JSON.stringify(`video_processus.html?video=${relativePath}`)}};</script><p>Création interrompue. Reprenez-la depuis le Studio.</p></body></html>`, 'utf8');
         }
+        return checkpoint.canResume;
     } catch (e) {
         console.warn('Sauvegarde de la reprise vidéo impossible :', e.message);
+        return false;
     }
 }
 
@@ -147,12 +195,10 @@ const DEFAULT_CONFIG = {
     groq_api_key: "",
     groq_model: "llama-3.1-8b-instant",
     openrouter_api_key: "",
-    openrouter_model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-    agentrouter_api_key: "",
-    agentrouter_model: "deepseek-v4.1-flash",
+    openrouter_model: "openrouter/free",
     cloudflare_account_id: "",
     cloudflare_api_token: "",
-    cloudflare_model: "@cf/meta/llama-3.1-8b-instruct"
+    cloudflare_model: "@cf/zai-org/glm-4.7-flash"
 };
 
 // Initialisation automatique transparente sans aucune manipulation technique de l'utilisateur
@@ -962,7 +1008,7 @@ const server = http.createServer(async (req, res) => {
                             const live = Array.from(activeCreationJobs.values()).some(job => job.status === 'processing' && job.videoUrl === path.relative(USER_DATA_DIR, filePath).replace(/\\/g, '/'));
                             if (cp.status === 'processing' && !live) {
                                 cp.status = 'interrupted';
-                                cp.canResume = Boolean(cp.payload || cp.plan);
+                                cp.canResume = isVideoCheckpointResumable(cp);
                                 cp.phaseLabel = 'Application relancée — reprise disponible';
                                 cp.progress = Math.min(95, Number(cp.progress) || 5);
                                 cp.lastUpdated = Date.now();
@@ -972,9 +1018,7 @@ const server = http.createServer(async (req, res) => {
                             if (cp.progress !== undefined) progress = cp.progress;
                             if (cp.phaseLabel) phaseLabel = cp.phaseLabel;
                             if (cp.currentStep) currentStep = cp.currentStep;
-                            if (status === 'processing' || status === 'interrupted' || status === 'error' || cp.canResume) {
-                                canResume = true;
-                            }
+                            canResume = isVideoCheckpointResumable(cp) && status !== 'completed';
                         } catch (e) {}
                     }
                 }
@@ -1713,16 +1757,9 @@ const server = http.createServer(async (req, res) => {
         req.on('end', async () => {
             try {
                 const data = JSON.parse(body || '{}');
-                if (!data.isClient) {
-                    let sceneCount = 0;
-                    try {
-                        const parsed = require('./roadmap_generator.cjs').parseRoadmapMarkdown(data.roadmapContent);
-                        sceneCount = Math.max(Array.isArray(parsed?.scenes) ? parsed.scenes.length : 0, Array.isArray(parsed?.moments) ? parsed.moments.length : 0);
-                    } catch (_) {}
-                    if (sceneCount < 1) {
-                        res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-                        return res.end(JSON.stringify({ error: 'Le storyboard validé est absent ou illisible dans la demande. Aucune vidéo n’a été lancée ; rouvre le storyboard et valide-le à nouveau.' }));
-                    }
+                if (!String(data.prompt || '').trim()) {
+                    res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                    return res.end(JSON.stringify({ error: 'Le prompt de création est absent. Aucune vidéo n’a été lancée.' }));
                 }
                 // Le brand kit conserve l'identifiant sélectionné même si un
                 // formulaire ancien ou une reprise omet channelId.
@@ -1765,8 +1802,12 @@ const server = http.createServer(async (req, res) => {
                             jobState.currentStep = stepId;
                             jobState.phaseLabel = phaseLabel;
                             jobState.progress = percent;
-                            if (extraData && extraData.steps && Array.isArray(extraData.steps)) {
-                                jobState.steps = extraData.steps;
+                            if (extraData) {
+                                if (Array.isArray(extraData.steps)) jobState.steps = extraData.steps;
+                                // Le pipeline fournit le chemin de sortie définitif.
+                                // Le conserver pour que la reprise retrouve son checkpoint.
+                                if (extraData.targetVideo) jobState.videoUrl = extraData.targetVideo;
+                                if (extraData.fileName) jobState.fileName = extraData.fileName;
                             }
                             jobState.logs.push({
                                 time: new Date().toTimeString().split(' ')[0],
@@ -1800,7 +1841,7 @@ const server = http.createServer(async (req, res) => {
                     } catch (pipelineErr) {
                         setVideoProcessLock(false, 'creation');
                         console.error('[AiVideoPipeline Error]:', pipelineErr);
-                        markVideoCreationInterrupted(jobState.videoUrl, pipelineErr);
+                        jobState.canResume = markVideoCreationInterrupted(jobState.videoUrl, pipelineErr);
                         jobState.status = 'error';
                         jobState.error = pipelineErr.message;
                         jobState.logs.push({
@@ -1868,26 +1909,18 @@ const server = http.createServer(async (req, res) => {
                                 targetVideo: videoTarget
                             };
                         }
-                        const savedPlanIsValid = Array.isArray(cp.plan?.scenes) && cp.plan.scenes.length > 0;
-                        let savedRoadmapIsValid = false;
-                        if (cp.payload?.roadmapContent) {
-                            try {
-                                const parsed = require('./roadmap_generator.cjs').parseRoadmapMarkdown(cp.payload.roadmapContent);
-                                savedRoadmapIsValid = Array.isArray(parsed?.scenes) && parsed.scenes.length > 0;
-                            } catch (_) {}
-                        }
-                        if (!savedPlanIsValid && !savedRoadmapIsValid) {
+                        if (!isVideoCheckpointResumable(cp)) {
                             res.writeHead(409, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-                            return res.end(JSON.stringify({ error: 'Cette reprise ne contient ni plan de scènes ni storyboard validé. Aucune étape n’a été relancée. Retourne au formulaire pour générer et valider un storyboard.' }));
+                            return res.end(JSON.stringify({ error: 'Cette reprise ne contient pas le prompt d’origine ni de plan exploitable. Aucune étape n’a été relancée. Recrée la vidéo depuis le formulaire.' }));
                         }
                     } catch (e) {
                         console.warn("[Resume API] Erreur lecture checkpoint:", e.message);
                         res.writeHead(409, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-                        return res.end(JSON.stringify({ error: 'Le checkpoint est illisible ; cette reprise a été arrêtée. Relance la vidéo depuis un storyboard validé.' }));
+                        return res.end(JSON.stringify({ error: 'Le checkpoint est illisible ; cette reprise a été arrêtée. Relance la vidéo depuis le formulaire.' }));
                     }
                 } else {
                     res.writeHead(409, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-                    return res.end(JSON.stringify({ error: 'Checkpoint de reprise introuvable. Recrée la vidéo depuis le formulaire et valide son storyboard.' }));
+                    return res.end(JSON.stringify({ error: 'Checkpoint de reprise introuvable. Recrée la vidéo depuis le formulaire.' }));
                 }
 
                 const jobId = `job_resume_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -1918,8 +1951,10 @@ const server = http.createServer(async (req, res) => {
                             jobState.currentStep = stepId;
                             jobState.phaseLabel = phaseLabel;
                             jobState.progress = percent;
-                            if (extraData && extraData.steps && Array.isArray(extraData.steps)) {
-                                jobState.steps = extraData.steps;
+                            if (extraData) {
+                                if (Array.isArray(extraData.steps)) jobState.steps = extraData.steps;
+                                if (extraData.targetVideo) jobState.videoUrl = extraData.targetVideo;
+                                if (extraData.fileName) jobState.fileName = extraData.fileName;
                             }
                             jobState.logs.push({
                                 time: new Date().toTimeString().split(' ')[0],
@@ -1948,7 +1983,7 @@ const server = http.createServer(async (req, res) => {
                     } catch (pipelineErr) {
                         setVideoProcessLock(false, 'creation');
                         console.error('[AiVideoPipeline Resume Error]:', pipelineErr);
-                        markVideoCreationInterrupted(videoTarget, pipelineErr);
+                        jobState.canResume = markVideoCreationInterrupted(jobState.videoUrl || videoTarget, pipelineErr);
                         jobState.status = 'error';
                         jobState.error = pipelineErr.message;
                         jobState.logs.push({
@@ -1995,15 +2030,9 @@ const server = http.createServer(async (req, res) => {
                             if (checkpoint.error && !logs.includes(String(checkpoint.error))) {
                                 logs = [logs, String(checkpoint.error).slice(0, 1500)].filter(Boolean).join('\n').replace(/(?:AIza[\w-]{20,}|sk-[\w-]{16,}|Bearer\s+[\w.-]+)/gi, '[secret masqué]');
                             }
-                            checkpointValid = Array.isArray(checkpoint.plan?.scenes) && checkpoint.plan.scenes.length > 0;
-                            if (!checkpointValid && checkpoint.payload?.roadmapContent) {
-                                try {
-                                    const parsed = require('./roadmap_generator.cjs').parseRoadmapMarkdown(checkpoint.payload.roadmapContent);
-                                    checkpointValid = Array.isArray(parsed?.scenes) && parsed.scenes.length > 0;
-                                } catch (_) {}
-                            }
+                            checkpointValid = isVideoCheckpointResumable(checkpoint);
                             checkpointResumable = checkpointValid && checkpoint.status !== 'completed';
-                            checkpointMessage = checkpointValid ? 'Un checkpoint contenant des scènes valides est disponible.' : 'Le checkpoint existe, mais ne contient pas de storyboard exploitable.';
+                            checkpointMessage = checkpointValid ? 'Un checkpoint contenant les données nécessaires à la reprise est disponible.' : 'Le checkpoint ne contient pas les données nécessaires à la reprise.';
                         } else checkpointMessage = 'Aucun checkpoint de reprise trouvé pour cette vidéo.';
                     } catch (checkpointErr) { checkpointMessage = `Checkpoint inaccessible ou invalide : ${checkpointErr.message}`; }
                 }
@@ -2012,8 +2041,8 @@ const server = http.createServer(async (req, res) => {
                 let provider = 'Règles de diagnostic locales';
                 if (logs) {
                     const lower = logs.toLowerCase();
-                    if (/storyboard|roadmap|scenes? valide|plan de scènes/.test(lower)) {
-                        diagnosis = { title: 'Storyboard absent ou invalide', explanation: 'Le pipeline ne reçoit pas un plan de scènes exploitable. La génération ne peut pas continuer correctement sans ce plan.', actions: ['Retourne au formulaire, rouvre le storyboard et valide-le à nouveau.', 'Relance la création depuis le formulaire plutôt que depuis une ancienne reprise.'] };
+                    if (/storyboard|roadmap|scenes? valide|plan de scènes|plan de production/.test(lower)) {
+                        diagnosis = { title: 'Plan de production absent ou invalide', explanation: 'Le directeur IA n’a pas préparé de moments exploitables à partir du brief. La création s’arrête sans inventer de scènes génériques.', actions: ['Consulte les erreurs IA et le prompt dans le journal.', 'Corrige la cause indiquée puis relance la création depuis le formulaire.'] };
                     } else if (/429|rate.?limit|quota/.test(lower)) {
                         diagnosis = { title: 'Limite du fournisseur IA atteinte', explanation: 'Le fournisseur a refusé la requête à cause d’une limite de débit ou de quota.', actions: ['Attends quelques minutes puis reprends la création.', 'Vérifie le quota et la clé du fournisseur IA dans les réglages.'] };
                     } else if (/401|403|api.?key|unauthorized|permission denied/.test(lower)) {
@@ -2116,7 +2145,7 @@ const server = http.createServer(async (req, res) => {
                         return res.end(JSON.stringify({ 
                             success: true, 
                             status: checkpoint.status === 'processing' ? 'interrupted' : checkpoint.status,
-                            canResume: Boolean(checkpoint.payload || checkpoint.plan),
+                            canResume: isVideoCheckpointResumable(checkpoint),
                             currentStep: checkpoint?.currentStep || 'step_init',
                             progress: recoveredProgress,
                             phaseLabel: checkpoint?.phaseLabel || 'Création interrompue — reprise disponible',
@@ -2159,7 +2188,8 @@ const server = http.createServer(async (req, res) => {
             steps: job.steps || [],
             logs: job.logs,
             videoUrl: job.videoUrl,
-            error: job.error
+            error: job.error,
+            canResume: Boolean(job.canResume)
         }));
     }
 
@@ -2215,24 +2245,6 @@ const server = http.createServer(async (req, res) => {
                 return res.end(JSON.stringify(result));
             } catch (err) {
                 res.writeHead(500, { 'Content-Type': 'application/json' });
-                return res.end(JSON.stringify({ success: false, error: err.message }));
-            }
-        });
-        return;
-    }
-
-    if (cleanUrl === '/api/ai/agentrouter-models' && req.method === 'POST') {
-        let body = '';
-        req.on('data', chunk => { body += chunk; if (body.length > 20000) req.destroy(); });
-        req.on('end', async () => {
-            try {
-                const data = JSON.parse(body || '{}');
-                const { discoverWorkingAgentRouterModels } = require('./ai_kombo.cjs');
-                const result = await discoverWorkingAgentRouterModels(data.apiKey);
-                res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
-                return res.end(JSON.stringify({ success: true, ...result }));
-            } catch (err) {
-                res.writeHead(502, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
                 return res.end(JSON.stringify({ success: false, error: err.message }));
             }
         });
@@ -2316,6 +2328,44 @@ const server = http.createServer(async (req, res) => {
                 }
             });
             return;
+        }
+    }
+
+    // 5d ter. Téléchargement du Pack Skills Universel (.md) pour IA externe
+    if (cleanUrl === '/api/skills/download-pack' && req.method === 'GET') {
+        try {
+            const parts = [
+                '# MarvidFlow — Pack Skills Universel (IA Externe)',
+                'Donnez ce fichier à votre assistant IA (Claude, ChatGPT, Grok, Gemini...) pour préparer votre fiche chaîne (CHAIN_BRAND.md), votre script horodaté et votre storyboard.',
+                '## Format de Script Horodaté attendu par MarvidFlow',
+                '```text\n[00:00 - 00:05] Scène 1 : Titre court\nVoix : "Texte exact de la voix off..."\nVisuel : Ce qui doit apparaître à l’écran.\n```'
+            ];
+            const brandGenPath = path.join(ROOT_DIR, '.agents', 'skills', 'chain_brand_generator', 'SKILL.md');
+            if (fs.existsSync(brandGenPath)) {
+                parts.push('---\n' + fs.readFileSync(brandGenPath, 'utf8'));
+            }
+            const mySkillsDir = path.join(ROOT_DIR, '.agents', 'skills', 'My_Skills');
+            if (fs.existsSync(mySkillsDir)) {
+                for (const entry of fs.readdirSync(mySkillsDir, { withFileTypes: true })) {
+                    if (!entry.isDirectory()) continue;
+                    const p = path.join(mySkillsDir, entry.name, 'SKILL.md');
+                    if (fs.existsSync(p)) parts.push(`---\n## Skill : ${entry.name}\n` + fs.readFileSync(p, 'utf8'));
+                }
+            }
+            const josephPath = path.join(ROOT_DIR, '.agents', 'skills', 'Joseph_Edit_Skills', 'SKILL.md');
+            if (fs.existsSync(josephPath)) {
+                parts.push('---\n## Skill : Joseph_Edit_Skills\n' + fs.readFileSync(josephPath, 'utf8'));
+            }
+            const content = parts.join('\n\n');
+            res.writeHead(200, {
+                'Content-Type': 'text/markdown; charset=utf-8',
+                'Content-Disposition': 'attachment; filename="marvidflow_skills_pack.md"',
+                'Access-Control-Allow-Origin': '*'
+            });
+            return res.end(content);
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+            return res.end(JSON.stringify({ error: err.message }));
         }
     }
 
@@ -2840,6 +2890,177 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 5h. API YouTube Clip & Transcription
+    if (cleanUrl === '/api/tools/youtube/status' && req.method === 'GET') {
+        const { getYtDlpAvailability } = require('./youtube_clip.cjs');
+        const availability = getYtDlpAvailability();
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ...availability, downloadDirectory: '01_Assets/Videos/YouTube' }));
+    }
+
+    if (cleanUrl === '/api/tools/youtube/preview' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => { body += chunk; if (body.length > 32 * 1024) req.destroy(); });
+        req.on('end', async () => {
+            try {
+                const data = JSON.parse(body || '{}');
+                const url = validateYoutubePageUrl(data.url);
+                if (!url) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: false, error: 'Entre un lien YouTube valide (youtube.com ou youtu.be).' }));
+                }
+                const { getVideoInfo, getYtDlpAvailability } = require('./youtube_clip.cjs');
+                const availability = getYtDlpAvailability();
+                try {
+                    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`;
+                    const response = await fetch(oembedUrl, { signal: AbortSignal.timeout(6000) });
+                    if (!response.ok) throw new Error('YouTube ne fournit pas de miniature pour ce lien.');
+                    const preview = await response.json();
+                    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+                    return res.end(JSON.stringify({
+                        success: true,
+                        info: { title: preview.title || 'Vidéo YouTube', uploader: preview.author_name || '', thumbnail: preview.thumbnail_url || '', duration: null, durationFormatted: null },
+                        canDownload: availability.available,
+                        tool: availability,
+                        notice: 'Miniature chargée. Récupération de la durée…'
+                    }));
+                } catch (_) {
+                    const info = await getVideoInfo(url);
+                    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+                    return res.end(JSON.stringify({ success: true, info, canDownload: availability.available, tool: availability }));
+                }
+            } catch (error) {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                return res.end(JSON.stringify({ success: false, error: error.message || 'Impossible de lire cette vidéo.' }));
+            }
+        });
+        return;
+    }
+
+    if (cleanUrl === '/api/tools/youtube/downloads' && req.method === 'GET') {
+        try {
+            fs.mkdirSync(YOUTUBE_DOWNLOAD_DIR, { recursive: true });
+            const downloads = fs.readdirSync(YOUTUBE_DOWNLOAD_DIR, { withFileTypes: true })
+                .filter(entry => entry.isFile() && /\.mp4$/i.test(entry.name))
+                .map(entry => {
+                    const fullPath = path.join(YOUTUBE_DOWNLOAD_DIR, entry.name);
+                    const stat = fs.statSync(fullPath);
+                    return { name: entry.name, size: stat.size, updatedAt: stat.mtimeMs, url: `/01_Assets/Videos/YouTube/${entry.name.split(/[\\/]/).map(encodeURIComponent).join('/')}` };
+                }).sort((a, b) => b.updatedAt - a.updatedAt);
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+            return res.end(JSON.stringify({ success: true, downloads }));
+        } catch (error) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: false, error: `Lecture du dossier YouTube impossible : ${error.message}` }));
+        }
+    }
+
+    if (cleanUrl === '/api/tools/youtube/open-folder' && req.method === 'POST') {
+        try {
+            fs.mkdirSync(YOUTUBE_DOWNLOAD_DIR, { recursive: true });
+            if (process.platform === 'win32') execFile('explorer.exe', [YOUTUBE_DOWNLOAD_DIR]);
+            else if (process.platform === 'darwin') execFile('open', [YOUTUBE_DOWNLOAD_DIR]);
+            else execFile('xdg-open', [YOUTUBE_DOWNLOAD_DIR]);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: true }));
+        } catch (error) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: false, error: `Ouverture du dossier impossible : ${error.message}` }));
+        }
+    }
+
+    if (cleanUrl === '/api/tools/youtube/download' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => { body += chunk; if (body.length > 64 * 1024) req.destroy(); });
+        req.on('end', () => {
+            let data;
+            try { data = JSON.parse(body || '{}'); }
+            catch (_) {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                return res.end(JSON.stringify({ success: false, error: 'La demande de téléchargement est illisible.' }));
+            }
+            const url = validateYoutubePageUrl(data.url);
+            if (!url) {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                return res.end(JSON.stringify({ success: false, error: 'Entre un lien YouTube valide (youtube.com ou youtu.be).' }));
+            }
+            const { getYtDlpAvailability } = require('./youtube_clip.cjs');
+            const availability = getYtDlpAvailability();
+            if (!availability.available) {
+                res.writeHead(503, { 'Content-Type': 'application/json' });
+                return res.end(JSON.stringify({ success: false, error: availability.error }));
+            }
+
+            const jobId = `yt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            const job = {
+                id: jobId, status: 'processing', phase: 'Vérification de la vidéo', progress: 1,
+                title: '', error: null, fileName: null, fileUrl: null, logs: [], updatedAt: Date.now()
+            };
+            youtubeDownloadJobs.set(jobId, job);
+            while (youtubeDownloadJobs.size > 40) youtubeDownloadJobs.delete(youtubeDownloadJobs.keys().next().value);
+            res.writeHead(202, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ success: true, jobId }));
+
+            (async () => {
+                try {
+                    const { getVideoInfo, downloadClip } = require('./youtube_clip.cjs');
+                    const info = await getVideoInfo(url);
+                    const duration = Number(info.duration);
+                    if (!Number.isFinite(duration) || duration <= 0) throw new Error('La durée de cette vidéo n’a pas pu être déterminée.');
+                    let start;
+                    let end;
+                    if (data.clipMode === 'custom') {
+                        const startSec = parseYoutubeTimecode(data.start);
+                        const endSec = parseYoutubeTimecode(data.end);
+                        if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || startSec < 0 || endSec <= startSec) {
+                            throw new Error('Les timecodes sont invalides : la fin doit être après le début.');
+                        }
+                        if (endSec > duration) throw new Error(`La fin dépasse la durée disponible (${info.durationFormatted}).`);
+                        start = data.start;
+                        end = data.end;
+                    }
+                    job.title = info.title || 'Vidéo YouTube';
+                    job.phase = 'Téléchargement depuis YouTube';
+                    job.progress = 5;
+                    job.updatedAt = Date.now();
+                    fs.mkdirSync(YOUTUBE_DOWNLOAD_DIR, { recursive: true });
+                    const fileName = safeYoutubeBaseName(info.title, `${info.id}_${Date.now().toString().slice(-7)}`);
+                    const outputPath = path.join(YOUTUBE_DOWNLOAD_DIR, fileName);
+                    await downloadClip({
+                        url, start, end, outputPath, optimize: false,
+                        onProgress: ({ percent, message }) => {
+                            job.progress = Math.min(94, Math.max(job.progress, 5 + Math.round(Number(percent || 0) * 0.88)));
+                            job.phase = message || 'Téléchargement depuis YouTube';
+                            job.updatedAt = Date.now();
+                        }
+                    });
+                    const stat = fs.statSync(outputPath);
+                    if (!stat.isFile() || stat.size < 1024) throw new Error('Le fichier obtenu est trop petit ou invalide.');
+                    job.status = 'completed';
+                    job.progress = 100;
+                    job.phase = 'Téléchargement terminé';
+                    job.fileName = fileName;
+                    job.fileUrl = `/01_Assets/Videos/YouTube/${fileName.split(/[\\/]/).map(encodeURIComponent).join('/')}`;
+                    job.size = stat.size;
+                    job.updatedAt = Date.now();
+                } catch (error) {
+                    job.status = 'error';
+                    job.error = error.message || 'Le téléchargement a échoué.';
+                    job.phase = 'Échec du téléchargement';
+                    job.updatedAt = Date.now();
+                    console.error(`[YouTube download ${jobId}]`, error);
+                }
+            })();
+        });
+        return;
+    }
+
+    if (cleanUrl === '/api/tools/youtube/download-status' && req.method === 'GET') {
+        const jobId = new URL(req.url, `http://localhost:${PORT}`).searchParams.get('jobId');
+        const job = jobId && youtubeDownloadJobs.get(jobId);
+        res.writeHead(job ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify(job ? { success: true, ...job } : { success: false, error: 'Cette tâche de téléchargement est introuvable.' }));
+    }
+
     if (cleanUrl === '/api/youtube/info' && req.method === 'POST') {
         let body = '';
         req.on('data', chunk => { body += chunk; });
@@ -3188,8 +3409,15 @@ function startNativeRender(videoName) {
     renderState.progress = 20;
     renderState.logs.push('Démarrage de render.cjs...');
 
-    const renderScript = path.join(ROOT_DIR, '07_Scripts', 'render.cjs');
-    const child = spawn('node', [renderScript, videoName], { cwd: ROOT_DIR, detached: process.platform !== 'win32' });
+    const renderScript = path.join(__dirname, 'render.cjs');
+    const childEnv = { ...process.env };
+    if (process.versions.electron) childEnv.ELECTRON_RUN_AS_NODE = '1';
+    const child = spawn(process.versions.electron ? process.execPath : 'node', [renderScript, videoName], {
+        cwd: USER_DATA_DIR,
+        env: childEnv,
+        windowsHide: true,
+        detached: process.platform !== 'win32'
+    });
     currentRenderProcess = child;
 
     child.stdout.on('data', (d) => {

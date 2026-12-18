@@ -9,8 +9,9 @@
     "home": "node 07_Scripts/studio-server.cjs",
     "render": "node 07_Scripts/render.cjs",
     "desktop": "electron .",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder --win",
+    "prepare:yt-dlp": "node 07_Scripts/prepare-yt-dlp.cjs",
+    "pack": "npm run prepare:yt-dlp && electron-builder --dir",
+    "dist": "npm run prepare:yt-dlp && electron-builder --win",
     "predist": "node 07_Scripts/audit-build-security.cjs",
     "clean:scratch": "node 07_Scripts/cleanup-scratch.cjs",
     "check:arch": "node 07_Scripts/check-architecture.cjs"
@@ -67,6 +68,7 @@
       "!user_settings.json",
       "!.env*",
       "!dist/**/*",
+      "!build/yt-dlp-runtime/**/*",
       "!.git/**/*",
       "!.agents/**/*",
       ".agents/rules/01-project-architecture.md",
@@ -88,6 +90,20 @@
       "node_modules/@ffmpeg-installer/**/*",
       "node_modules/@imgly/**/*",
       "node_modules/@xenova/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "build/yt-dlp-runtime/yt-dlp.exe",
+        "to": "bin/yt-dlp.exe"
+      },
+      {
+        "from": "build/yt-dlp-runtime/VERSION.txt",
+        "to": "bin/yt-dlp-VERSION.txt"
+      },
+      {
+        "from": "build/yt-dlp-runtime/deno.exe",
+        "to": "bin/deno.exe"
+      }
     ],
     "publish": [
       {

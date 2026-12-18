@@ -235,10 +235,14 @@
             const progress = Math.min(1, Math.max(0, currentFrame / totalFrames));
             const trackW = getScrubberWidth();
             if (trackW > 0) {
-                const travel = Math.max(0, trackW - (playhead.offsetWidth || 2));
-                playhead.style.transform = `translate3d(${(progress * travel).toFixed(2)}px, 0, 0)`;
+                const headW = playhead.offsetWidth || 2;
+                // Le playhead est centré sur le temps, comme lors du clic.
+                // Cela garde le point visé aligné même aux deux extrémités.
+                playhead.style.left = `${(progress * trackW - headW / 2).toFixed(2)}px`;
+                playhead.style.transform = 'translate3d(0, 0, 0)';
             } else {
                 playhead.style.left = `${(progress * 100).toFixed(3)}%`;
+                playhead.style.transform = 'translate3d(0, 0, 0)';
             }
 
             if (_cachedDurationKey !== duration) {
@@ -811,11 +815,12 @@
         function handleScrub(e) {
             if (totalFrames <= 0) return;
             const rect = _scrubRect || scrubberTrack.getBoundingClientRect();
-            const travel = Math.max(1, rect.width - (playhead.offsetWidth || 2));
-            const posX = Math.max(0, Math.min(e.clientX - rect.left, travel));
-            const progress = travel > 0 ? posX / travel : 0;
+            const trackW = Math.max(1, rect.width);
+            const posX = Math.max(0, Math.min(e.clientX - rect.left, trackW));
+            const progress = posX / trackW;
             currentFrame = Math.round(progress * totalFrames);
             updateTimelineUI();
+            freezeIframe(currentFrame / FPS);
         }
 
         scrubberTrack.addEventListener('mousedown', (e) => {

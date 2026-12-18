@@ -9,6 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Montserrat:wght@400;600;700;800;900&family=Poppins:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/home.css?v=3">
     <link rel="stylesheet" href="../02_Composants/Subtitle/subtitle.css">
+    <link rel="stylesheet" href="css/kombo-picker.css">
     <!-- ANTI-FLASH SPA ROUTING : Active immédiatement la vue mémorisée avant le rendu graphique -->
     <script>
 
@@ -92,13 +93,13 @@
 
         <div class="topbar-right" style="display: flex; align-items: center; gap: 10px;">
             <!-- Indicateur connexion internet temps réel -->
-            <div id="networkStatusPill" class="network-status-pill is-online" title="Connexion internet active" aria-live="polite">
+            <div id="networkStatusPill" class="network-status-pill is-checking" title="Vérification de la connexion internet" aria-live="polite">
                 <span id="networkStatusIcon" class="network-status-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;">
                         <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path>
                     </svg>
                 </span>
-                <span id="networkStatusText">En ligne</span>
+                <span id="networkStatusText">Vérification…</span>
             </div>
 
             <!-- Bouton Mettre à jour : désactivé tant qu'aucune mise à jour n'est détectée -->
@@ -155,6 +156,13 @@
                                 <span>Bibliothèque</span>
                             </div>
                             <span class="sidebar-counter" id="navCounterAssets">0</span>
+                        </a>
+
+                        <a href="#tools" class="sidebar-nav-item" data-view="tools" onclick="navigateView('tools', event)" title="Outils">
+                            <div class="sidebar-item-left">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18a2.1 2.1 0 0 0 3 3l5.3-5.3a5 5 0 0 0 6.4-6.4l-3 3-3-3z"></path></svg>
+                                <span>Outils</span>
+                            </div>
                         </a>
 
                         <a href="#rendus" class="sidebar-nav-item" data-view="rendus" onclick="navigateView('rendus', event)" title="Vidéos">
@@ -308,13 +316,6 @@
                 <!-- 1. CONTENEUR GLOBAL : GRILLE ET APERÇU DE TOUTES LES CHAÎNES -->
                 <div id="reseauxOverviewContainer">
                     <div class="view-header-row">
-                    <div class="view-title-wrap">
-                        <h2>
-                            <span>Mes Chaînes</span>
-                        </h2>
-                        <p>Gérez vos chaînes, définissez leurs Brand Kits et lancez la création de vos vidéos dédiées.</p>
-                    </div>
-
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <button type="button" class="btn-create-video-head" onclick="openCreateVideoView()" title="Créer une nouvelle vidéo">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width: 14px; height: 14px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
@@ -462,13 +463,6 @@
             <!-- ========================================================= -->
             <section id="viewClients" class="view-panel">
                 <div class="view-header-row">
-                    <div class="view-title-wrap">
-                        <h2>
-                            <span>Montage Clients</span>
-                        </h2>
-                        <p>Centralisez les médias de vos clients (vidéos, voix off, musiques, références) et générez des montages sur-mesure.</p>
-                    </div>
-
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <button type="button" class="btn-card-action" onclick="openGlobalSkillsModal()" title="Consulter et gérer les directives de montage globales">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
@@ -791,14 +785,6 @@
             <section id="viewAssets" class="view-panel">
                 <div class="assets-sticky-top">
                     <div class="view-header-row">
-                        <div class="view-title-wrap">
-                            <h2>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 22px; height: 22px;"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
-                                <span>Médiathèque d'Assets Globaux</span>
-                            </h2>
-                            <p>Centralisez vos B-rolls, effets sonores, musiques et visuels réutilisables dans tout le logiciel (./01_Assets/).</p>
-                        </div>
-
                         <div class="assets-header-actions">
                             <button type="button" class="btn-primary-action" onclick="openUploadAssetModal()">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width: 14px; height: 14px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
@@ -863,13 +849,82 @@
                 </div>
             </section>
 
+            <section id="viewTools" class="view-panel">
+                <div class="renders-page tools-page">
+                    <div class="tools-catalog" role="list" aria-label="Outils disponibles">
+                        <button type="button" id="toolCardYoutube" class="tool-catalog-card active" aria-pressed="true" onclick="selectToolWorkspace('youtube')">
+                            <span class="tool-catalog-title">yt-dlp</span>
+                        </button>
+                    </div>
+
+                    <section id="toolWorkspaceYoutube" class="tool-workspace active" aria-labelledby="toolYoutubeTitle">
+                        <header class="tool-workspace-header">
+                            <div><h2 id="toolYoutubeTitle">Télécharger une vidéo YouTube</h2></div>
+                            <span id="youtubeToolAvailability" class="tool-status">Vérification…</span>
+                        </header>
+
+                        <div class="youtube-tool-layout">
+                            <div class="youtube-tool-controls">
+                                <label class="tool-field-label" for="youtubeVideoUrl">Lien de la vidéo</label>
+                                <div class="youtube-url-row">
+                                    <input id="youtubeVideoUrl" type="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="url" oninput="handleYoutubeUrlInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();inspectYoutubeUrl();}">
+                                    <button type="button" id="youtubeInspectButton" class="renders-refresh" onclick="inspectYoutubeUrl()">Analyser</button>
+                                </div>
+                                <p id="youtubeToolMessage" class="tool-inline-message" aria-live="polite">Colle un lien pour afficher la miniature et la durée.</p>
+
+                                <fieldset class="youtube-download-mode">
+                                    <legend>Portion à télécharger</legend>
+                                    <label><input type="radio" name="youtubeClipMode" value="full" checked onchange="toggleYoutubeTimeRange()"> Toute la vidéo</label>
+                                    <label><input type="radio" name="youtubeClipMode" value="custom" onchange="toggleYoutubeTimeRange()"> Plage personnalisée</label>
+                                </fieldset>
+                                <div class="youtube-download-controls-row">
+                                    <div id="youtubeTimeRange" class="youtube-time-range" hidden>
+                                        <label>Début <input id="youtubeClipStart" type="time" step="1" value="00:00:00" min="00:00:00" oninput="updateYoutubeDownloadButton()" onchange="updateYoutubeDownloadButton()"></label>
+                                        <label>Fin <input id="youtubeClipEnd" type="time" step="1" min="00:00:00" oninput="updateYoutubeDownloadButton()" onchange="updateYoutubeDownloadButton()"></label>
+                                    </div>
+                                    <button type="button" id="youtubeDownloadButton" class="btn-primary-action youtube-download-icon-button" onclick="startYoutubeDownload()" aria-label="Télécharger la vidéo" title="Télécharger la vidéo" disabled>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path><path d="M12 15V3"></path></svg>
+                                    </button>
+                                </div>
+
+                                <div id="youtubeDownloadProgress" class="youtube-download-progress" hidden>
+                                    <div class="youtube-progress-heading"><span id="youtubeProgressLabel">Préparation du téléchargement…</span><strong id="youtubeProgressPercent">0%</strong></div>
+                                    <div class="youtube-progress-track"><i id="youtubeProgressBar"></i></div>
+                                    <div id="youtubeDownloadErrorBox" class="youtube-download-error-box" role="alert" hidden>
+                                        <p id="youtubeDownloadError" class="youtube-download-error"></p>
+                                        <button type="button" class="youtube-copy-error" onclick="copyYoutubeDownloadError()">Copier l’erreur</button>
+                                    </div>
+                                </div>
+                                <div class="youtube-folder-actions">
+                                    <button type="button" id="youtubeOpenFolderButton" class="renders-refresh" onclick="openYoutubeDownloadFolder()">Ouvrir le dossier</button>
+                                </div>
+                            </div>
+
+                            <div class="youtube-preview-column">
+                                <div id="youtubePreviewFrame" class="youtube-preview-frame" aria-label="Miniature de la vidéo">
+                                    <div id="youtubePreviewPlaceholder">La miniature apparaîtra ici</div>
+                                    <img id="youtubePreviewImage" alt="Miniature de la vidéo YouTube" hidden>
+                                    <span id="youtubePreviewDuration" class="youtube-preview-duration" hidden></span>
+                                </div>
+                                <div class="youtube-preview-meta"><h3 id="youtubePreviewTitle">Aucune vidéo sélectionnée</h3><p id="youtubePreviewUploader"></p></div>
+                            </div>
+                        </div>
+
+                        <div class="youtube-edit-toolbar">
+                            <button type="button" class="tool-secondary-action" disabled title="Cette action sera ajoutée ultérieurement">Retourner horizontalement</button>
+                        </div>
+
+                        <div class="youtube-downloads-section">
+                            <div class="youtube-downloads-heading"><h3>Téléchargements enregistrés</h3><button type="button" class="renders-refresh" onclick="loadYoutubeDownloads()">Actualiser</button></div>
+                            <div id="youtubeDownloadsList" class="youtube-downloads-list" aria-live="polite">Chargement…</div>
+                        </div>
+                    </section>
+                </div>
+            </section>
+
             <section id="viewRendus" class="view-panel">
                 <div class="renders-page">
                     <header class="renders-header">
-                        <div class="renders-heading">
-                            <h1>Vidéos</h1>
-                            <p>Retrouve les créations en cours et les vidéos exportées.</p>
-                        </div>
                         <button class="renders-refresh" type="button" onclick="refreshVideosPage()" aria-label="Actualiser les vidéos" title="Actualiser">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9A7 7 0 0 1 18 6.5L20 12M4 12l2 5.5A7 7 0 0 0 18.4 15"></path></svg>
                             <span>Actualiser</span>
@@ -927,14 +982,14 @@
                         <div class="help-guide-grid">
                             <article class="help-step-card"><span class="help-step-number">01 · BRIEF</span><h3>Décris le résultat attendu</h3><p>Précise le sujet, le public, l’objectif et le ton. Pour une annonce, indique ce qui doit rester dans la mémoire du spectateur.</p></article>
                             <article class="help-step-card"><span class="help-step-number">02 · FORMAT</span><h3>Choisis les bons réglages</h3><p>Vérifie le format, la durée, le style visuel et les options audio avant de lancer la préparation du projet.</p></article>
-                            <article class="help-step-card"><span class="help-step-number">03 · PLAN</span><h3>Relis le storyboard</h3><p>Contrôle les scènes, les textes, les transitions, les scripts et les ressources prévues. Ajuste le plan avant de le valider.</p></article>
+                            <article class="help-step-card"><span class="help-step-number">03 · CRÉATION</span><h3>Laisse le processus travailler</h3><p>Après le lancement, le directeur IA analyse ton brief et tes réglages, prépare le plan de production puis compose les scènes dans le journal.</p></article>
                             <article class="help-step-card"><span class="help-step-number">04 · MÉDIAS</span><h3>Prépare les ressources</h3><p>Ajoute les fichiers utiles dans la Bibliothèque ou dans l’espace concerné. Une ressource doit correspondre clairement à la scène où elle sera utilisée.</p></article>
                         </div>
                     </section>
 
                     <aside class="help-security-note">
                         <div class="help-security-note-mark" aria-hidden="true">i</div>
-                        <p><strong>À propos des clés API :</strong> ajoute-les uniquement dans Paramètres. Ne les mets pas dans un prompt, un storyboard ou un dépôt GitHub. Les quotas et éventuels frais dépendent de chaque fournisseur.</p>
+                        <p><strong>À propos des clés API :</strong> ajoute-les uniquement dans Paramètres. Ne les mets pas dans un prompt ou un dépôt GitHub. Les quotas et éventuels frais dépendent de chaque fournisseur.</p>
                     </aside>
 
                     <section class="help-faq-section">
@@ -944,7 +999,7 @@
                             <details class="help-faq-item"><summary>Pourquoi une clé peut-elle échouer au test ?</summary><p>Le service peut refuser la clé, ne pas avoir le droit demandé, être temporairement indisponible ou avoir atteint son quota. Un problème de réseau peut aussi empêcher le test. Clipdrop et Remove.bg sont vérifiés sans image : la requête incomplète confirme l’authentification sans lancer de détourage ni consommer de crédit.</p></details>
                             <details class="help-faq-item"><summary>Les services d’IA sont-ils gratuits ?</summary><p>Pas nécessairement. Chaque fournisseur fixe ses propres tarifs, limites et crédits gratuits. Vérifie son tableau de bord avant d’utiliser une clé, surtout si tu lances plusieurs générations.</p></details>
                             <details class="help-faq-item"><summary>Comment créer une vidéo ?</summary><p>Ouvre <strong>Créer une vidéo</strong>, choisis une chaîne si nécessaire, complète les éléments du projet et lance la génération. Les résultats dépendent des services configurés et des médias disponibles.</p></details>
-                            <details class="help-faq-item"><summary>Dois-je fournir un script ?</summary><p>Tu peux coller ton script si tu en as un. Sinon, décris l’idée et le résultat souhaité : le projet prépare un storyboard à vérifier avant de lancer la création.</p></details>
+                            <details class="help-faq-item"><summary>Dois-je fournir un script ?</summary><p>Tu peux coller ton script si tu en as un. Sinon, décris l’idée et le résultat souhaité : le directeur IA prépare le plan pendant le processus de création.</p></details>
                             <details class="help-faq-item"><summary>Que vérifier si la création IA échoue ?</summary><p>Vérifie que la clé du service utilisé passe son test, que ton compte fournisseur a encore du quota et que ta connexion fonctionne. Consulte ensuite le message d’erreur dans le journal de création : il indique l’étape qui a échoué.</p></details>
                             <details class="help-faq-item"><summary>Comment travailler pour un client ?</summary><p>Dans <strong>Montage Clients</strong>, sélectionne un client pour accéder à son espace. Un double-clic sur son profil ouvre sa grande vue. Les onglets de l’espace client permettent de passer entre la création et ses vidéos.</p></details>
                             <details class="help-faq-item"><summary>Où trouver les vidéos rendues ?</summary><p>Les rendus terminés apparaissent dans la liste des rendus du Studio et dans le dossier de sortie du projet. Un rendu interrompu est supprimé pour éviter de laisser un fichier vidéo incomplet.</p></details>
@@ -958,7 +1013,10 @@
 
                     <section class="help-support-card">
                         <div><h2>Contacte le support</h2><p>Écris-nous si tu as repéré un problème ou si tu as besoin d’aide.</p><span class="help-support-email">contact@marvid.com</span></div>
-                        <button type="button" class="help-contact-button" onclick="handleSendSupportEmail(event)">Écrire sur Gmail</button>
+                        <button type="button" class="help-contact-button" onclick="handleSendSupportEmail(event)">
+                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5v11" fill="none" stroke="#4285f4" stroke-width="3" stroke-linecap="round"/><path d="M20.5 6.5v11" fill="none" stroke="#fbbc04" stroke-width="3" stroke-linecap="round"/><path d="M3.5 17.5h17" fill="none" stroke="#34a853" stroke-width="3" stroke-linecap="round"/><path d="m3.5 6.5 8.5 6 8.5-6" fill="none" stroke="#ea4335" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            <span>Écrire sur Gmail</span>
+                        </button>
                     </section>
                 </div>
             </section>
@@ -1006,10 +1064,6 @@
         <!-- MAIN CONTENT -->
         <main class="settings-content">
             
-            <div class="page-header">
-                <h1 class="page-title">Configuration</h1>
-            </div>
-
             <!-- 1. FORMAT & AFFICHAGE -->
             <section class="card" id="sec-general">
                 <div class="card-header">
@@ -1322,26 +1376,6 @@
                     </div>
 
                     <div class="api-category-heading">
-                        <div><h3>AgentRouter</h3><p>Modèles disponibles sur ton compte, chargés depuis le catalogue AgentRouter.</p></div>
-                    </div>
-                    <div class="form-row">
-                        <label class="form-label">
-                            <span>Clé API AgentRouter</span>
-                            <a href="https://agentrouter.org/console/token" target="_blank" rel="noreferrer">Créer une clé ↗</a>
-                        </label>
-                        <div class="input-password-wrapper">
-                            <input class="form-input" type="password" id="apiKeyAgentrouter" placeholder="Clé API AgentRouter">
-                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('apiKeyAgentrouter', this)" title="Afficher / Masquer">
-                                <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                            </button>
-                        </div>
-                        <div class="agentrouter-load-row">
-                            <button type="button" class="btn-secondary agentrouter-load-button" id="btnLoadAgentrouterModels" onclick="loadAgentRouterModels(true)">Charger les modèles</button>
-                            <span id="agentrouterModelsStatus" class="agentrouter-models-status" role="status" aria-live="polite"></span>
-                        </div>
-                    </div>
-
-                    <div class="api-category-heading">
                         <div><h3>Cloudflare Workers AI</h3><p>Utilise un modèle Cloudflare comme fournisseur IA de secours.</p></div>
                     </div>
                     <div class="form-row">
@@ -1509,10 +1543,10 @@
                         <div class="download-resource-icon skills" aria-hidden="true">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="m9 10 2 2 4-4"/></svg>
                         </div>
-                        <span class="download-resource-status">Bientôt disponible</span>
+                        <span class="download-resource-status" style="color:#10b981;">Pack externe universel</span>
                         <h3>Skills de montage</h3>
-                        <p>Guides et méthodes pour appliquer des styles, améliorer le rythme et structurer vos montages.</p>
-                        <button class="download-resource-button" type="button" disabled aria-disabled="true">Télécharger</button>
+                        <p>Pack universel (.md / .zip) à donner à votre IA externe (Claude, ChatGPT, Grok, Gemini) pour préparer vos chaînes et scripts.</p>
+                        <button class="download-resource-button" type="button" onclick="openSkillsDownloadModal()" style="cursor:pointer;opacity:1;">Ouvrir &amp; Télécharger</button>
                     </article>
                     <article class="download-resource-card">
                         <div class="download-resource-icon subtitles" aria-hidden="true">
@@ -1546,15 +1580,7 @@
                     </button>
                 </div>
 
-                <div class="view-header-row" style="margin-bottom: 24px; align-items: flex-start; justify-content: space-between; gap: 16px;">
-                    <div class="view-title-wrap">
-                        <h2>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 22px; height: 22px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                            <span>Créer une vidéo</span>
-                        </h2>
-                        <p>Générez votre vidéo à partir d'un prompt, d'un script horodaté et de vos médias.</p>
-                    </div>
-
+                <div class="view-header-row" style="margin-bottom: 24px; align-items: flex-start; justify-content: flex-end; gap: 16px;">
                     <!-- SÉLECTEUR DE CHAÎNE SUR-MESURE ULTRA-STYLÉ EN HAUT À DROITE -->
                     <div class="custom-channel-picker-container" id="customChannelPickerContainer">
                         <button type="button" class="channel-picker-trigger" id="channelPickerTrigger" onclick="toggleChannelPickerDropdown(event)">
@@ -1594,10 +1620,9 @@
                     <span>1. Prompt Général</span>
                 </span>
                 <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                    <!-- Moteur IA fixé sur Kombo -->
-                    <div style="display: flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.05); padding: 3px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12);">
-                        <svg class="icon" viewBox="0 0 24 24" style="width: 13px; height: 13px; color: #3b82f6;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-                        <span style="font-size: 11.5px; color: #ffffff; font-weight: 600; white-space: nowrap;">⚡ Moteur IA : Kombo (automatique)</span>
+                    <div class="create-engine-picker" role="button" tabindex="0" onclick="openCreateVideoKomboModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCreateVideoKomboModal();}" aria-haspopup="dialog" aria-controls="createVideoKomboModal" title="Régler les fournisseurs du Kombo IA" style="display: flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.05); padding: 3px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12); cursor: pointer;">
+                        <svg class="icon" viewBox="0 0 24 24" style="width: 13px; height: 13px; color: #d4d4d8;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                        <span style="font-size: 11.5px; color: #ffffff; font-weight: 600; white-space: nowrap;">Moteur IA : Kombo</span>
                     </div>
 
                     <span class="folder-badge" style="background: rgba(255, 255, 255, 0.08); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.2);">Étape 1 / 2</span>
@@ -1697,6 +1722,45 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                             <span class="format-desc">Instagram Feed, Carré standard (1080 × 1080)</span>
                         </div>
                         <div class="format-check-dot">✓</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2-A. TYPE DE MONTAGE (SIMPLE VS DYNAMIQUE) -->
+        <section class="card collapsible-card collapsed" id="montageModeCardSection" style="padding: 16px 20px;">
+            <div class="collapsible-header" onclick="toggleCardSection('montageModeCardSection')">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="choice-icon" style="width: 32px; height: 32px; border-radius: 8px;">
+                        <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                    </div>
+                    <h3 class="card-title" style="font-size: 14px; margin: 0; font-weight: 600;">Type de Montage (<span id="montageModeLabel">Dynamique</span>)</h3>
+                </div>
+                <div class="collapse-chevron-btn">
+                    <svg class="collapse-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </div>
+            </div>
+            <div class="card-collapsible-body" style="padding-top: 16px; display: none;">
+                <div class="audio-options-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+                    <div class="audio-choice-card" id="montageChoiceCardSimple" onclick="selectMontageMode('simple')">
+                        <div class="choice-card-header">
+                            <div class="choice-icon">
+                                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line></svg>
+                            </div>
+                            <span class="choice-check">✓</span>
+                        </div>
+                        <h4 class="choice-title">Montage Simple (Slides)</h4>
+                        <p class="choice-desc">Slides épurées avec images, légers mouvements de caméra et animations de texte simples (idéal pour présentations et récits sobres).</p>
+                    </div>
+                    <div class="audio-choice-card selected" id="montageChoiceCardDynamic" onclick="selectMontageMode('dynamic')">
+                        <div class="choice-card-header">
+                            <div class="choice-icon" style="background: rgba(59, 130, 246, 0.15); color: #3b82f6;">
+                                <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                            </div>
+                            <span class="choice-check">✓</span>
+                        </div>
+                        <h4 class="choice-title">Montage Dynamique (Complexe)</h4>
+                        <p class="choice-desc">Motion design avancé : chorégraphies GSAP multi-couches, typographie cinétique, transitions travaillées et effets poussés.</p>
                     </div>
                 </div>
             </div>
@@ -2033,6 +2097,18 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                                 </div>
                                 <h4 class="choice-title">Mon propre fichier</h4>
                                 <p class="choice-desc">Glissez directement votre audio dans le bloc « Attribution des Médias ».</p>
+                            </div>
+
+                            <!-- OPTION SANS VOIX -->
+                            <div class="audio-choice-card" id="voiceChoiceCardNone" onclick="selectVoiceSource('none')">
+                                <div class="choice-card-header">
+                                    <div class="choice-icon" style="background: rgba(239, 68, 68, 0.14); color: #f87171;">
+                                        <svg viewBox="0 0 24 24" style="stroke:#f87171;fill:none;stroke-width:2;"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path></svg>
+                                    </div>
+                                    <span class="choice-check">✓</span>
+                                </div>
+                                <h4 class="choice-title">Sans voix</h4>
+                                <p class="choice-desc">Vidéo 100 % visuelle (avec ou sans musique / SFX). Les scènes sont créées en premier.</p>
                             </div>
                         </div>
                     </div>
@@ -2460,15 +2536,6 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
             </button>
         </div>
 
-        <!-- BOUTON LARGE FEUILLE DE ROUTE IA (RÈGLE FEUILLE DE ROUTE UNIQUE DANS 09_Pages) -->
-        <div style="margin-top: 14px; margin-bottom: 24px; width: 100%;">
-            <button type="button" id="btnRoadmapTrigger" class="btn-roadmap-wide" disabled
-                style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 22px 28px; border-radius: 14px; font-weight: 700; font-size: 17px; letter-spacing: 0.2px; cursor: not-allowed; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);">
-                <span id="btnRoadmapText">Valider le storyboard</span>
-                <span id="btnRoadmapBadge" style="display: none; background: #10b981; color: #ffffff; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 6px; letter-spacing: 0.5px; text-transform: uppercase;">Prête</span>
-            </button>
-        </div>
-
     
             </section>
 
@@ -2478,10 +2545,6 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                         <button type="button" class="storyboard-back" onclick="switchView('create_video')">← Retour aux réglages</button>
                     </div>
                     <div class="storyboard-title-row">
-                        <div>
-                            <h1 id="roadmapProjectTitle">Storyboard de production</h1>
-                            <p id="roadmapProjectConcept"></p>
-                        </div>
                         <div class="storyboard-actions">
                             <button type="button" class="storyboard-action-button" onclick="copyRoadmapContent()">Copier</button>
                             <button type="button" class="storyboard-action-button" onclick="saveCurrentRoadmapChanges()">Enregistrer</button>
@@ -2677,6 +2740,32 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
             <div class="modal-footer">
                 <button type="button" class="btn-card-action" onclick="closeDeleteAssetModal()">Annuler</button>
                 <button type="button" class="btn-primary-action" style="background: #dc2626; color: #ffffff; border-color: #ef4444;" onclick="submitDeleteAsset()">Confirmer la suppression</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4-BIS. MODAL TÉLÉCHARGEMENT PACK SKILLS EXTERNE (FOND FLOUTÉ) -->
+    <div class="modal-overlay" id="skillsDownloadModal" onclick="handleModalOutsideClick(event, 'skillsDownloadModal')" style="backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); background: rgba(5, 7, 12, 0.72);">
+        <div class="modal-dialog" style="max-width: 540px;">
+            <div class="modal-header">
+                <h3>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 18px; height: 18px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path><path d="m9 10 2 2 4-4"></path></svg>
+                    <span>Pack Skills Universel (IA Externe)</span>
+                </h3>
+                <button type="button" class="btn-modal-close" onclick="closeSkillsDownloadModal()">✕</button>
+            </div>
+            <div class="modal-body" style="display:flex; flex-direction:column; gap:14px;">
+                <p style="font-size:13px; color:#d4d4d8; line-height:1.55; margin:0;">
+                    Téléchargez le pack complet de skills (format universel compatible Claude, ChatGPT, Grok, Gemini…) pour préparer vos fiches de chaîne, storyboards et scripts horodatés en dehors de l’application sans consommer de crédits API.
+                </p>
+                <div style="display:flex; flex-direction:column; gap:6px;">
+                    <label for="skillsDownloadUrlInput" style="font-size:11.5px; color:#a1a1aa; font-weight:600;">Lien de téléchargement en ligne (GitHub / Supabase)</label>
+                    <input type="url" id="skillsDownloadUrlInput" placeholder="https://github.com/.../skills-pack.zip (ou laissez vide pour le pack intégré)" style="width:100%; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.14); border-radius:8px; padding:9px 12px; color:#fff; font-size:12.5px;">
+                </div>
+            </div>
+            <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" class="btn-secondary-action" onclick="closeSkillsDownloadModal()">Fermer</button>
+                <button type="button" class="btn-primary-action" onclick="downloadExternalSkillsPack()" style="background:#ffffff; color:#09090b; font-weight:700;">Télécharger les Skills</button>
             </div>
         </div>
     </div>
@@ -3434,6 +3523,7 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
         </div>
     </div>
 
+    <script src="js/kombo_picker.js?v=1"></script>
     <script src="js/home.js?v=1.0.2"></script>
 </body>
 </html>

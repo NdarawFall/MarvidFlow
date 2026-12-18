@@ -72,6 +72,9 @@
         }
 
         function switchView(viewName) {
+            // La feuille de route n'est plus une étape de navigation : le plan
+            // de production est désormais préparé dans la page de processus.
+            if (viewName === 'storyboard') viewName = 'create_video';
             if (viewName !== 'settings') clearApiTestPanel();
             currentView = viewName;
             localStorage.setItem('autoframe_active_view', viewName);
@@ -89,10 +92,10 @@
                 'reseaux': 'Mes Réseaux',
                 'clients': 'Montage Clients',
                 'assets': 'Bibliothèque',
+                'tools': 'Outils',
                 'rendus': 'Vidéos',
                 'help': 'Centre d’aide',
                 'create_video': 'Créer une vidéo',
-                'storyboard': 'Feuille de route',
                 'settings': 'Paramètres'
             };
             document.getElementById('activeViewTitle').textContent = viewTitles[viewName] || 'Tableau de bord';
@@ -128,6 +131,7 @@
                 if (viewName === 'settings') { if (typeof renderKomboListUI === 'function') renderKomboListUI(); if (typeof handleSettingsScroll === 'function') setTimeout(handleSettingsScroll, 60); }
                 if (viewName === 'clients') renderClientsView();
                 if (viewName === 'assets') renderAssetsView();
+                if (viewName === 'tools') renderToolsView();
                 if (viewName === 'rendus') renderVideosPage();
             }
         }
@@ -135,7 +139,6 @@
         window.addEventListener('hashchange', () => {
             const h = (window.location.hash || '#dashboard').replace('#', '');
             if (h && h !== currentView) switchView(h);
-            if (h === 'storyboard' && !window._currentPendingVideoPayload) loadSavedRoadmapView();
         });
 
         // --- 4. CHARGEMENT DES DONNÉES DISQUE & SERVEUR (SYNCHRONE 0MS + BACKGROUND SYNC) ---
@@ -364,7 +367,6 @@
             updateSidebarCounters();
             const initialHash = window.location.hash ? window.location.hash.replace('#', '') : 'dashboard';
             switchView(initialHash);
-            if (initialHash === 'storyboard' && !window._currentPendingVideoPayload) loadSavedRoadmapView();
 
             // 3. Préchargement complet des données serveur avant d'afficher l'interface
             try {
@@ -606,6 +608,9 @@
 
         // --- STATUT CONNEXION INTERNET EN TEMPS RÉEL (TOPBAR) ---
         let _lastKnownOnlineState = null;
+        let _networkProbeId = 0;
+        let _networkProbeController = null;
+        let _consecutiveConnectivityFailures = 0;
 
         function updateNetworkStatusUI(isOnline, notifyChange = true) {
             const pill = document.getElementById('networkStatusPill');
@@ -613,63 +618,96 @@
             const textEl = document.getElementById('networkStatusText');
             if (!pill || !iconEl || !textEl) return;
 
-            pill.classList.toggle('is-online', isOnline);
-            pill.classList.toggle('is-offline', !isOnline);
+            const confirmedState = typeof isOnline === 'boolean' ? isOnline : null;
+            pill.classList.toggle('is-online', confirmedState === true);
+            pill.classList.toggle('is-offline', confirmedState === false);
+            pill.classList.toggle('is-checking', confirmedState === null);
 
-            if (isOnline) {
+            if (confirmedState === true) {
                 textEl.textContent = 'En ligne';
                 pill.title = 'Connexion internet active';
                 iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path></svg>';
-            } else {
+            } else if (confirmedState === false) {
                 textEl.textContent = 'Hors ligne';
                 pill.title = 'Aucune connexion internet détectée';
                 iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;"><path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6"></path><path d="M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+            } else {
+                textEl.textContent = 'Vérification…';
+                pill.title = 'Vérification de l’accès à internet';
+                iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;"><path d="M5 12.55a11 11 0 0 1 14.08 0"></path><path d="M1.42 9a16 16 0 0 1 21.16 0"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><path d="M12 20h.01"></path></svg>';
             }
 
-            if (notifyChange && _lastKnownOnlineState !== null && _lastKnownOnlineState !== isOnline) {
+            if (notifyChange && confirmedState !== null && _lastKnownOnlineState !== null && _lastKnownOnlineState !== confirmedState) {
                 if (typeof showToast === 'function') {
-                    if (isOnline) {
+                    if (confirmedState) {
                         showToast('Connexion internet rétablie', '☁️');
                     } else {
                         showToast('Connexion internet perdue — mode hors ligne', '⚠️');
                     }
                 }
             }
-            _lastKnownOnlineState = isOnline;
+            if (confirmedState !== null) _lastKnownOnlineState = confirmedState;
         }
 
         async function checkRealInternetConnectivity(notifyChange = true) {
+            const probeId = ++_networkProbeId;
             if (!navigator.onLine) {
+                _consecutiveConnectivityFailures = 0;
+                _networkProbeController?.abort();
+                _networkProbeController = null;
                 updateNetworkStatusUI(false, notifyChange);
                 return;
             }
+            _networkProbeController?.abort();
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 3500);
+            _networkProbeController = controller;
+            const timeoutId = setTimeout(() => controller.abort(), 3200);
+            const endpoints = [
+                'https://dns.google/resolve?name=example.com&type=A',
+                'https://cloudflare-dns.com/dns-query?name=example.com&type=A'
+            ];
             try {
-                await fetch('https://dns.google/resolve?name=google.com&type=A', {
-                    mode: 'no-cors',
-                    cache: 'no-store',
-                    signal: controller.signal
-                });
-                clearTimeout(timeoutId);
-                updateNetworkStatusUI(true, notifyChange);
+                await Promise.any(endpoints.map(async (endpoint, index) => {
+                    const headers = index === 1 ? { Accept: 'application/dns-json' } : undefined;
+                    const response = await fetch(`${endpoint}${endpoint.includes('?') ? '&' : '?'}_=${Date.now()}`, {
+                        cache: 'no-store', headers, signal: controller.signal
+                    });
+                    if (!response.ok) throw new Error(`Probe réseau ${response.status}`);
+                    const result = await response.json();
+                    if (result.Status !== 0) throw new Error('Résolution DNS indisponible');
+                    return true;
+                }));
+                if (probeId === _networkProbeId && navigator.onLine) {
+                    _consecutiveConnectivityFailures = 0;
+                    updateNetworkStatusUI(true, notifyChange);
+                }
             } catch (err) {
+                if (probeId === _networkProbeId) {
+                    _consecutiveConnectivityFailures++;
+                    if (!navigator.onLine || _consecutiveConnectivityFailures >= 2) updateNetworkStatusUI(false, notifyChange);
+                }
+            } finally {
                 clearTimeout(timeoutId);
-                updateNetworkStatusUI(false, notifyChange);
+                controller.abort();
+                if (probeId === _networkProbeId) _networkProbeController = null;
             }
         }
 
         document.addEventListener('DOMContentLoaded', () => {
-            updateNetworkStatusUI(navigator.onLine, false);
+            updateNetworkStatusUI(null, false);
             checkRealInternetConnectivity(false);
             window.addEventListener('online', () => {
-                updateNetworkStatusUI(true, true);
+                updateNetworkStatusUI(null, false);
                 checkRealInternetConnectivity(true);
             });
             window.addEventListener('offline', () => {
+                _networkProbeId++;
+                _consecutiveConnectivityFailures = 0;
+                _networkProbeController?.abort();
+                _networkProbeController = null;
                 updateNetworkStatusUI(false, true);
             });
-            setInterval(() => checkRealInternetConnectivity(true), 12000);
+            setInterval(() => checkRealInternetConnectivity(true), 8000);
 
             pollAppUpdateStatus();
             setInterval(pollAppUpdateStatus, 60000);
@@ -910,12 +948,12 @@
             const clickAction = `openVideoInStudio('${escapeJs(studioPath)}', '${escapeJs(v.title)}')`;
 
             return `
-                <div class="project-card${cardState}" role="button" tabindex="0" onclick="${clickAction}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${clickAction}}" title="Ouvrir ${escapeHtml(v.title)} dans le Studio">
+                <div class="project-card${cardState}" role="button" tabindex="0" onclick="${clickAction}" onkeydown="if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();${clickAction}}" title="Ouvrir ${escapeHtml(v.title)} dans le Studio">
                     <div class="project-thumb">
                         ${isProcessing ? `<div class="project-processing-label">Vidéo en cours</div>` : ''}
                         <span class="project-card-format">${formatBadge}</span>
                         <div class="project-card-top-actions">
-                            <button type="button" class="project-card-menu-trigger" aria-label="Options de ${escapeHtml(v.title)}" title="Options" onclick="event.stopPropagation(); toggleDashboardVideoMenu(this)">
+                            <button type="button" class="project-card-menu-trigger" aria-label="Options de ${escapeHtml(v.title)}" aria-expanded="false" title="Options" onclick="event.stopPropagation(); toggleDashboardVideoMenu(this)">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor"></circle><circle cx="19" cy="12" r="1.5" fill="currentColor"></circle></svg>
                             </button>
                             <div class="project-card-menu" role="menu">
@@ -945,28 +983,49 @@
         function toggleDashboardVideoMenu(trigger) {
             if (!window.dashboardVideoMenuDismissBound) {
                 document.addEventListener('click', event => {
-                    if (!event.target.closest('.project-card-top-actions')) {
-                        document.querySelectorAll('.project-card-menu.is-open').forEach(openMenu => openMenu.classList.remove('is-open'));
+                    if (!event.target.closest('.project-card-top-actions') && !event.target.closest('.project-card-menu')) {
+                        closeDashboardVideoMenus();
                     }
                 });
+                window.addEventListener('scroll', closeDashboardVideoMenus, true);
+                window.addEventListener('resize', closeDashboardVideoMenus);
                 window.dashboardVideoMenuDismissBound = true;
             }
-            const menu = trigger?.parentElement?.querySelector('.project-card-menu');
+            const menu = trigger?._dashboardVideoMenu || trigger?.parentElement?.querySelector('.project-card-menu');
             if (!menu) return;
             const shouldOpen = !menu.classList.contains('is-open');
-            document.querySelectorAll('.project-card-menu.is-open').forEach(openMenu => openMenu.classList.remove('is-open'));
-            menu.classList.toggle('is-open', shouldOpen);
-            if (shouldOpen) {
-                const rect = trigger.getBoundingClientRect();
-                const menuWidth = menu.offsetWidth || 118;
-                const menuHeight = menu.offsetHeight || 40;
-                menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth))}px`;
-                menu.style.top = `${rect.bottom + menuHeight + 8 > window.innerHeight ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4}px`;
-            }
+            closeDashboardVideoMenus();
+            if (!shouldOpen) return;
+            trigger._dashboardVideoMenu = menu;
+            menu._dashboardMenuHome = trigger.parentElement;
+            document.body.appendChild(menu);
+            menu.classList.add('is-open');
+            trigger.setAttribute('aria-expanded', 'true');
+            const rect = trigger.getBoundingClientRect();
+            const menuWidth = menu.offsetWidth || 118;
+            const menuHeight = menu.offsetHeight || 40;
+            const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth));
+            const top = rect.bottom + menuHeight + 8 > window.innerHeight
+                ? Math.max(8, rect.top - menuHeight - 4)
+                : rect.bottom + 4;
+            menu.style.left = `${left}px`;
+            menu.style.top = `${top}px`;
+        }
+
+        function closeDashboardVideoMenus() {
+            document.querySelectorAll('.project-card-menu.is-open').forEach(menu => {
+                menu.classList.remove('is-open');
+                menu.style.removeProperty('left');
+                menu.style.removeProperty('top');
+                if (menu._dashboardMenuHome?.isConnected) menu._dashboardMenuHome.appendChild(menu);
+                else menu.remove();
+                menu._dashboardMenuHome = null;
+            });
+            document.querySelectorAll('.project-card-menu-trigger[aria-expanded="true"]').forEach(trigger => trigger.setAttribute('aria-expanded', 'false'));
         }
 
         function deleteDashboardVideo(videoPath, title) {
-            document.querySelectorAll('.project-card-menu.is-open').forEach(openMenu => openMenu.classList.remove('is-open'));
+            closeDashboardVideoMenus();
             currentPlayingVideo = { path: videoPath, title };
             openDeleteVideoConfirmModal();
         }
@@ -2346,6 +2405,344 @@
         let renderedVideosCache = [];
         let renderedVideosQuery = '';
         let activeVideosPageTab = 'in-progress';
+        let youtubeToolAvailable = false;
+        let youtubeVideoInfo = null;
+        let youtubePreviewTimer = null;
+        let youtubePreviewRequestId = 0;
+        let youtubeDownloadPollTimer = null;
+
+        function selectToolWorkspace(toolId) {
+            const isYoutube = toolId === 'youtube';
+            document.getElementById('toolCardYoutube')?.classList.toggle('active', isYoutube);
+            document.getElementById('toolCardYoutube')?.setAttribute('aria-pressed', String(isYoutube));
+            document.getElementById('toolWorkspaceYoutube')?.classList.toggle('active', isYoutube);
+        }
+
+        async function renderToolsView() {
+            selectToolWorkspace('youtube');
+            loadYoutubeDownloads();
+            try {
+                const response = await fetch('/api/tools/youtube/status', { cache: 'no-store' });
+                const status = await response.json();
+                if (!response.ok || typeof status.available !== 'boolean') {
+                    throw new Error(status.error || 'La route yt-dlp est absente. Redémarre MarvidFlow pour charger le serveur à jour.');
+                }
+                youtubeToolAvailable = Boolean(status.available);
+                const badge = document.getElementById('youtubeToolAvailability');
+                if (badge) {
+                    badge.textContent = status.available
+                        ? (String(status.version || '').includes('non vérifiée') ? 'yt-dlp installé' : `Disponible · ${status.version}`)
+                        : 'yt-dlp indisponible';
+                    badge.classList.toggle('is-unavailable', !status.available);
+                    badge.title = status.error || '';
+                }
+                const currentMessage = document.getElementById('youtubeToolMessage');
+                if (!status.available && currentMessage && !youtubeVideoInfo) {
+                    currentMessage.textContent = `${status.error} La miniature publique reste affichable ; les téléchargements seront activés quand yt-dlp sera installé.`;
+                }
+                updateYoutubeDownloadButton();
+            } catch (error) {
+                const badge = document.getElementById('youtubeToolAvailability');
+                if (badge) { badge.textContent = 'Serveur à redémarrer'; badge.classList.add('is-unavailable'); }
+                showYoutubeToolMessage(error.message || 'Impossible de vérifier yt-dlp auprès du serveur local.', true);
+            }
+        }
+
+        function showYoutubeToolMessage(message, isError = false) {
+            const el = document.getElementById('youtubeToolMessage');
+            if (!el) return;
+            el.textContent = message || '';
+            el.classList.toggle('is-error', Boolean(isError));
+        }
+
+        function handleYoutubeUrlInput(value) {
+            clearTimeout(youtubePreviewTimer);
+            youtubePreviewRequestId++;
+            youtubeVideoInfo = null;
+            const startInput = document.getElementById('youtubeClipStart');
+            const endInput = document.getElementById('youtubeClipEnd');
+            const inspectButton = document.getElementById('youtubeInspectButton');
+            if (inspectButton) { inspectButton.disabled = false; inspectButton.textContent = 'Analyser'; }
+            if (startInput) { startInput.value = '00:00:00'; startInput.removeAttribute('max'); }
+            if (endInput) { endInput.value = ''; endInput.removeAttribute('max'); }
+            const image = document.getElementById('youtubePreviewImage');
+            const placeholder = document.getElementById('youtubePreviewPlaceholder');
+            const duration = document.getElementById('youtubePreviewDuration');
+            if (image) { image.hidden = true; image.removeAttribute('src'); }
+            if (placeholder) { placeholder.hidden = false; placeholder.textContent = 'Analyse du lien…'; }
+            if (duration) duration.hidden = true;
+            const title = document.getElementById('youtubePreviewTitle');
+            const uploader = document.getElementById('youtubePreviewUploader');
+            if (title) title.textContent = 'Aucune vidéo sélectionnée';
+            if (uploader) uploader.textContent = '';
+            updateYoutubeDownloadButton();
+            const trimmed = String(value || '').trim();
+            if (!trimmed) {
+                if (placeholder) placeholder.textContent = 'La miniature apparaîtra ici';
+                showYoutubeToolMessage('Colle un lien pour afficher la miniature et la durée.');
+                return;
+            }
+            showYoutubeToolMessage('Lecture des informations YouTube…');
+            youtubePreviewTimer = setTimeout(() => inspectYoutubeUrl(), 300);
+        }
+
+        async function inspectYoutubeUrl() {
+            clearTimeout(youtubePreviewTimer);
+            const input = document.getElementById('youtubeVideoUrl');
+            const url = String(input?.value || '').trim();
+            if (!url) { showYoutubeToolMessage('Colle d’abord un lien YouTube.', true); return; }
+            const requestId = ++youtubePreviewRequestId;
+            const button = document.getElementById('youtubeInspectButton');
+            if (button) { button.disabled = true; button.textContent = 'Analyse…'; }
+            showYoutubeToolMessage('Chargement de la miniature…');
+            try {
+                const response = await fetch('/api/tools/youtube/preview', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || `Erreur ${response.status}`);
+                if (requestId !== youtubePreviewRequestId || String(input?.value || '').trim() !== url) return;
+                youtubeVideoInfo = result.info;
+                youtubeToolAvailable = Boolean(result.canDownload);
+                applyYoutubeVideoInfo(result.info);
+                if (Number.isFinite(Number(result.info.duration)) && Number(result.info.duration) > 0) {
+                    showYoutubeToolMessage('Lien prêt. Choisis la vidéo complète ou une plage de timecodes.');
+                } else {
+                    showYoutubeToolMessage(result.notice || 'Miniature chargée. Récupération de la durée…');
+                    loadYoutubeVideoDuration(url, requestId).catch(error => {
+                        if (requestId !== youtubePreviewRequestId) return;
+                        showYoutubeToolMessage(`Miniature chargée, mais durée indisponible : ${error.message}`, true);
+                    });
+                }
+                updateYoutubeDownloadButton();
+            } catch (error) {
+                if (requestId !== youtubePreviewRequestId) return;
+                if (!youtubeVideoInfo) {
+                    const placeholder = document.getElementById('youtubePreviewPlaceholder');
+                    if (placeholder) { placeholder.hidden = false; placeholder.textContent = 'Miniature indisponible'; }
+                }
+                showYoutubeToolMessage(error.message || 'Impossible de récupérer les informations de cette vidéo.', true);
+                updateYoutubeDownloadButton();
+            } finally {
+                if (requestId === youtubePreviewRequestId && button) { button.disabled = false; button.textContent = 'Analyser'; }
+            }
+        }
+
+        function applyYoutubeVideoInfo(info) {
+            const title = document.getElementById('youtubePreviewTitle');
+            const uploader = document.getElementById('youtubePreviewUploader');
+            const image = document.getElementById('youtubePreviewImage');
+            const placeholder = document.getElementById('youtubePreviewPlaceholder');
+            const duration = document.getElementById('youtubePreviewDuration');
+            if (title) title.textContent = info.title || 'Vidéo YouTube';
+            if (uploader) uploader.textContent = info.uploader || '';
+            if (info.thumbnail && image) {
+                image.onload = () => { image.hidden = false; if (placeholder) placeholder.hidden = true; };
+                image.onerror = () => { image.hidden = true; if (placeholder) { placeholder.hidden = false; placeholder.textContent = 'Miniature indisponible'; } };
+                image.src = info.thumbnail;
+            } else if (placeholder) {
+                placeholder.hidden = false; placeholder.textContent = 'Miniature indisponible';
+            }
+            if (duration) {
+                duration.textContent = info.durationFormatted || 'Durée indisponible';
+                duration.hidden = !info.durationFormatted;
+            }
+            updateYoutubeTimeBounds(info.duration);
+        }
+
+        async function loadYoutubeVideoDuration(url, requestId) {
+            const response = await fetch('/api/youtube/info', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.error || `Erreur ${response.status}`);
+            const input = document.getElementById('youtubeVideoUrl');
+            if (requestId !== youtubePreviewRequestId || String(input?.value || '').trim() !== url) return;
+            youtubeVideoInfo = { ...result.info, thumbnail: result.info.thumbnail || youtubeVideoInfo?.thumbnail };
+            applyYoutubeVideoInfo(youtubeVideoInfo);
+            if (Number.isFinite(Number(youtubeVideoInfo.duration)) && Number(youtubeVideoInfo.duration) > 0) {
+                showYoutubeToolMessage('Lien prêt. Choisis la vidéo complète ou une plage de timecodes.');
+            } else {
+                throw new Error('La durée de cette vidéo n’a pas pu être déterminée.');
+            }
+            updateYoutubeDownloadButton();
+        }
+
+        function youtubeSecondsToInputTime(seconds) {
+            const total = Math.max(0, Math.floor(Number(seconds) || 0));
+            const pad = value => String(value).padStart(2, '0');
+            return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+        }
+
+        function updateYoutubeTimeBounds(durationSeconds) {
+            const duration = Number(durationSeconds);
+            if (!Number.isFinite(duration) || duration <= 0) return;
+            const maxTime = youtubeSecondsToInputTime(duration);
+            const maxSeconds = Math.floor(duration);
+            const startInput = document.getElementById('youtubeClipStart');
+            const endInput = document.getElementById('youtubeClipEnd');
+            [startInput, endInput].filter(Boolean).forEach(field => {
+                field.min = '00:00:00';
+                field.max = maxTime;
+            });
+            if (startInput && youtubeTimecodeSeconds(startInput.value) > maxSeconds) startInput.value = maxTime;
+            if (endInput && (!endInput.value || youtubeTimecodeSeconds(endInput.value) > maxSeconds)) {
+                endInput.value = youtubeSecondsToInputTime(Math.min(maxSeconds, 30));
+            }
+        }
+
+        function toggleYoutubeTimeRange() {
+            const custom = document.querySelector('input[name="youtubeClipMode"]:checked')?.value === 'custom';
+            const range = document.getElementById('youtubeTimeRange');
+            if (range) range.hidden = !custom;
+            updateYoutubeDownloadButton();
+        }
+
+        function youtubeTimecodeSeconds(value) {
+            const raw = String(value || '').trim();
+            if (/^\d+(?:\.\d+)?$/.test(raw)) return Number(raw);
+            const parts = raw.split(':');
+            if (parts.length < 2 || parts.length > 3 || parts.some(part => !/^\d+(?:\.\d+)?$/.test(part))) return NaN;
+            return parts.length === 2 ? Number(parts[0]) * 60 + Number(parts[1]) : Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+        }
+
+        function updateYoutubeDownloadButton() {
+            const button = document.getElementById('youtubeDownloadButton');
+            if (!button) return;
+            const custom = document.querySelector('input[name="youtubeClipMode"]:checked')?.value === 'custom';
+            const rangeIsValid = !custom || (
+                Number.isFinite(youtubeTimecodeSeconds(document.getElementById('youtubeClipStart')?.value)) &&
+                Number.isFinite(youtubeTimecodeSeconds(document.getElementById('youtubeClipEnd')?.value)) &&
+                youtubeTimecodeSeconds(document.getElementById('youtubeClipEnd')?.value) > youtubeTimecodeSeconds(document.getElementById('youtubeClipStart')?.value) &&
+                (!youtubeVideoInfo?.duration || youtubeTimecodeSeconds(document.getElementById('youtubeClipEnd')?.value) <= Number(youtubeVideoInfo.duration))
+            );
+            button.disabled = !youtubeToolAvailable || !youtubeVideoInfo?.duration || !rangeIsValid || Boolean(youtubeDownloadPollTimer);
+        }
+
+        async function startYoutubeDownload() {
+            const url = String(document.getElementById('youtubeVideoUrl')?.value || '').trim();
+            if (!youtubeVideoInfo || !youtubeToolAvailable) { showYoutubeToolMessage('Analyse le lien et vérifie que yt-dlp est disponible avant de télécharger.', true); return; }
+            const clipMode = document.querySelector('input[name="youtubeClipMode"]:checked')?.value || 'full';
+            const payload = { url, clipMode };
+            if (clipMode === 'custom') {
+                payload.start = document.getElementById('youtubeClipStart')?.value;
+                payload.end = document.getElementById('youtubeClipEnd')?.value;
+                const startSec = youtubeTimecodeSeconds(payload.start);
+                const endSec = youtubeTimecodeSeconds(payload.end);
+                if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec || endSec > Number(youtubeVideoInfo.duration)) {
+                    showYoutubeToolMessage(`Vérifie les timecodes. La plage doit être comprise entre 00:00 et ${youtubeVideoInfo.durationFormatted}.`, true);
+                    return;
+                }
+            }
+            const button = document.getElementById('youtubeDownloadButton');
+            if (button) button.disabled = true;
+            const panel = document.getElementById('youtubeDownloadProgress');
+            if (panel) panel.hidden = false;
+            setYoutubeDownloadError('');
+            updateYoutubeProgress(0, 'Préparation du téléchargement…');
+            try {
+                const response = await fetch('/api/tools/youtube/download', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success || !result.jobId) throw new Error(result.error || `Erreur ${response.status}`);
+                pollYoutubeDownload(result.jobId);
+            } catch (error) {
+                setYoutubeDownloadError(error.message || 'Le téléchargement n’a pas pu démarrer.');
+                if (button) button.disabled = false;
+            }
+        }
+
+        function updateYoutubeProgress(percent, label) {
+            const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+            const bar = document.getElementById('youtubeProgressBar');
+            const percentEl = document.getElementById('youtubeProgressPercent');
+            const labelEl = document.getElementById('youtubeProgressLabel');
+            if (bar) bar.style.width = `${value}%`;
+            if (percentEl) percentEl.textContent = `${value}%`;
+            if (labelEl) labelEl.textContent = label || 'Téléchargement en cours…';
+        }
+
+        function setYoutubeDownloadError(message) {
+            const box = document.getElementById('youtubeDownloadErrorBox');
+            const text = document.getElementById('youtubeDownloadError');
+            if (text) text.textContent = message || '';
+            if (box) box.hidden = !message;
+        }
+
+        async function copyYoutubeDownloadError() {
+            const text = document.getElementById('youtubeDownloadError')?.textContent || '';
+            if (!text) return;
+            const button = document.querySelector('.youtube-copy-error');
+            try {
+                await navigator.clipboard.writeText(text);
+            } catch (_) {
+                const field = document.createElement('textarea');
+                field.value = text;
+                field.style.position = 'fixed';
+                field.style.opacity = '0';
+                document.body.appendChild(field);
+                field.select();
+                document.execCommand('copy');
+                field.remove();
+            }
+            if (button) {
+                button.textContent = 'Copiée';
+                setTimeout(() => { if (button.isConnected) button.textContent = 'Copier l’erreur'; }, 1400);
+            }
+        }
+
+        function pollYoutubeDownload(jobId) {
+            clearInterval(youtubeDownloadPollTimer);
+            youtubeDownloadPollTimer = setInterval(async () => {
+                try {
+                    const response = await fetch(`/api/tools/youtube/download-status?jobId=${encodeURIComponent(jobId)}`, { cache: 'no-store' });
+                    const job = await response.json();
+                    if (!response.ok || !job.success) throw new Error(job.error || 'État du téléchargement indisponible.');
+                    updateYoutubeProgress(job.progress, job.phase);
+                    if (job.status === 'completed') {
+                        clearInterval(youtubeDownloadPollTimer); youtubeDownloadPollTimer = null;
+                        if (document.getElementById('youtubeDownloadProgress')) document.getElementById('youtubeDownloadProgress').classList.add('is-complete');
+                        updateYoutubeProgress(100, `Téléchargement terminé · ${job.fileName || 'Vidéo enregistrée'}`);
+                        updateYoutubeDownloadButton();
+                        loadYoutubeDownloads();
+                    } else if (job.status === 'error') {
+                        clearInterval(youtubeDownloadPollTimer); youtubeDownloadPollTimer = null;
+                        setYoutubeDownloadError(job.error || 'Le téléchargement a échoué.');
+                        updateYoutubeDownloadButton();
+                    }
+                } catch (error) {
+                    setYoutubeDownloadError(`Connexion interrompue : ${error.message}. Le suivi réessaiera automatiquement.`);
+                }
+            }, 800);
+        }
+
+        async function loadYoutubeDownloads() {
+            const list = document.getElementById('youtubeDownloadsList');
+            if (!list) return;
+            try {
+                const response = await fetch('/api/tools/youtube/downloads', { cache: 'no-store' });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || 'Chargement impossible');
+                if (!result.downloads.length) { list.innerHTML = '<div class="youtube-download-empty">Aucune vidéo téléchargée pour le moment.</div>'; return; }
+                list.innerHTML = result.downloads.map(item => {
+                    const size = item.size >= 1024 * 1024 ? `${(item.size / (1024 * 1024)).toFixed(1)} Mo` : `${Math.round(item.size / 1024)} Ko`;
+                    return `<div class="youtube-download-item"><span title="${escapeHtml(item.name)}">${escapeHtml(item.name)} · ${size}</span><a href="${escapeHtml(item.url)}" download="${escapeHtml(item.name)}">Ouvrir</a></div>`;
+                }).join('');
+            } catch (error) {
+                list.innerHTML = `<div class="youtube-download-empty">${escapeHtml(error.message || 'Impossible de charger les vidéos téléchargées.')}</div>`;
+            }
+        }
+
+        async function openYoutubeDownloadFolder() {
+            try {
+                const response = await fetch('/api/tools/youtube/open-folder', { method: 'POST' });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || 'Ouverture du dossier impossible.');
+            } catch (error) { showYoutubeToolMessage(error.message || 'Impossible d’ouvrir le dossier des téléchargements.', true); }
+        }
 
         function setVideosPageTab(tab) {
             activeVideosPageTab = tab === 'renders' ? 'renders' : 'in-progress';
@@ -5202,11 +5599,51 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             }
         }
 
+        let currentMontageMode = 'dynamic';
+
+        function selectMontageMode(mode) {
+            currentMontageMode = mode === 'simple' ? 'simple' : 'dynamic';
+            const cardSimple = document.getElementById('montageChoiceCardSimple');
+            const cardDynamic = document.getElementById('montageChoiceCardDynamic');
+            const labelEl = document.getElementById('montageModeLabel');
+            if (cardSimple) cardSimple.classList.toggle('selected', currentMontageMode === 'simple');
+            if (cardDynamic) cardDynamic.classList.toggle('selected', currentMontageMode === 'dynamic');
+            if (labelEl) labelEl.textContent = currentMontageMode === 'simple' ? 'Simple (Slides)' : 'Dynamique';
+        }
+
+        function openSkillsDownloadModal() {
+            const modal = document.getElementById('skillsDownloadModal');
+            const urlInput = document.getElementById('skillsDownloadUrlInput');
+            if (urlInput && !urlInput.value) {
+                urlInput.value = localStorage.getItem('marvidflow_external_skills_url') || '';
+            }
+            if (modal) modal.style.display = 'flex';
+        }
+
+        function closeSkillsDownloadModal() {
+            const modal = document.getElementById('skillsDownloadModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function downloadExternalSkillsPack() {
+            const urlInput = document.getElementById('skillsDownloadUrlInput');
+            const customUrl = (urlInput?.value || '').trim();
+            if (customUrl) {
+                localStorage.setItem('marvidflow_external_skills_url', customUrl);
+                window.open(customUrl, '_blank', 'noopener');
+                closeSkillsDownloadModal();
+                return;
+            }
+            window.location.assign('/api/skills/download-pack');
+            closeSkillsDownloadModal();
+        }
+
         function selectVoiceSource(source) {
             currentVoiceSource = source;
             const cardEleven = document.getElementById('voiceChoiceCardEleven');
             const cardEdge = document.getElementById('voiceChoiceCardEdge');
             const cardCustom = document.getElementById('voiceChoiceCardCustom');
+            const cardNone = document.getElementById('voiceChoiceCardNone');
             const panelEleven = document.getElementById('voicePanelEleven');
             const panelEdge = document.getElementById('voicePanelEdge');
             const panelCustom = document.getElementById('voicePanelCustom');
@@ -5214,6 +5651,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             if (cardEleven) cardEleven.classList.toggle('selected', source === 'elevenlabs');
             if (cardEdge) cardEdge.classList.toggle('selected', source === 'edge');
             if (cardCustom) cardCustom.classList.toggle('selected', source === 'custom');
+            if (cardNone) cardNone.classList.toggle('selected', source === 'none');
 
             if (panelEleven) panelEleven.style.display = source === 'elevenlabs' ? 'flex' : 'none';
             if (panelEdge) panelEdge.style.display = source === 'edge' ? 'flex' : 'none';
@@ -6212,22 +6650,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const customScript = isScriptActive && scriptEl ? scriptEl.value.trim() : '';
             const hasCustomScript = isScriptActive && customScript.length > 0;
 
-            // Mise à jour des boutons : Réflexion active de l'IA sur le scénario et la DA
+            // Le directeur IA prépare le plan après l'ouverture du processus.
             btn.disabled = true;
             btn.setAttribute('aria-busy', 'true');
-            btn.setAttribute('aria-label', 'Préparation du storyboard en cours');
+            btn.setAttribute('aria-label', 'Ouverture du processus de création');
             btn.innerHTML = `<span class="btn-generate-spinner" role="status" aria-label="Chargement"><i></i><i></i><i></i></span>`;
-
-            const btnRoadmap = document.getElementById('btnRoadmapTrigger');
-            const btnRoadmapText = document.getElementById('btnRoadmapText');
-            const btnRoadmapBadge = document.getElementById('btnRoadmapBadge');
-
-            if (btnRoadmap) {
-                btnRoadmap.disabled = true;
-                btnRoadmap.style.cursor = 'wait';
-                if (btnRoadmapText) btnRoadmapText.textContent = 'Lecture du brief, du catalogue de scripts et génération du storyboard…';
-                if (btnRoadmapBadge) btnRoadmapBadge.style.display = 'none';
-            }
 
             const useTemplate = (currentSelectedStyle !== 'none');
             const channelId = (currentCreationChannel && currentCreationChannel.id) || currentChannelId || null;
@@ -6272,11 +6699,21 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const musicFile = assetsState.Musiques.length > 0 ? assetsState.Musiques[0].name : '';
 
             const preferredAi = 'kombo';
+            localStorage.setItem('marvidflow_video_ai_mode', 'kombo');
+            const voiceEngine = currentVoiceSource === 'elevenlabs' ? 'elevenlabs' : (currentVoiceSource === 'none' ? 'none' : 'edge');
+            const voiceSelectId = voiceEngine === 'elevenlabs'
+                ? 'createVideoElevenVoiceSelect'
+                : 'createVideoEdgeVoiceSelect';
+            const voiceId = document.getElementById(voiceSelectId)?.value || 'fr-FR-HenriNeural';
 
             const payload = {
                 fileName: autoName,
                 prompt,
                 preferredAi,
+                voiceEngine,
+                voiceId,
+                voiceSource: currentVoiceSource,
+                montageMode: currentMontageMode,
                 useTemplate,
                 template: currentSelectedStyle,
                 format,
@@ -6324,63 +6761,16 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 timestamp: Date.now()
             };
 
-            // Mémoriser le payload en cours dans une variable globale de session
+            // Conserver tous les réglages jusqu'au processus ; le plan sera
+            // généré et sauvegardé dans le checkpoint par le directeur IA.
             window._currentPendingVideoPayload = payload;
-
-            // Appel API pour générer la feuille de route dans le fichier unique 09_Pages/feuille_de_route.md
-            try {
-                const response = await fetch('/api/generate-roadmap', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                const respText = await response.text();
-                let result = null;
-                try {
-                    result = JSON.parse(respText);
-                } catch (e) {
-                    throw new Error(`Le serveur n'a pas renvoyé de JSON valide (${response.status}) : ${respText.slice(0, 100)}`);
-                }
-
-                if (!result.success) {
-                    throw new Error(result.error || 'Erreur lors de la génération de la feuille de route.');
-                }
-
-                payload.researchBrief = result.researchBrief || null;
-                payload.loadedSkills = result.skillsLoaded || [];
-                payload.storyboardEngine = result.engineUsed || '';
-
-                // Activer le bouton large « Valider le storyboard » (aurora animée via CSS)
-                if (btnRoadmap) {
-                    btnRoadmap.disabled = false;
-                    btnRoadmap.style.cursor = 'pointer';
-                    if (btnRoadmapText) btnRoadmapText.textContent = 'Valider le storyboard';
-                    if (btnRoadmapBadge) {
-                        btnRoadmapBadge.style.display = 'inline-block';
-                        btnRoadmapBadge.textContent = 'Prête';
-                    }
-                }
-
-                // Réinitialiser le bouton Créer
-                btn.disabled = false;
-                btn.removeAttribute('aria-busy');
-                btn.removeAttribute('aria-label');
-                btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Créer la vidéo</span>`;
-
-                // Le storyboard reste fermé jusqu'au clic explicite sur le bouton dédié.
-
-            } catch (err) {
-                console.error('[Roadmap Error]:', err);
-                showAppNotice(`Impossible de générer la feuille de route :\n${err.message}`, 'Génération Interrompue', 'error');
-                btn.disabled = false;
-                btn.removeAttribute('aria-busy');
-                btn.removeAttribute('aria-label');
-                btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Créer la vidéo</span>`;
-                if (btnRoadmap) {
-                    btnRoadmap.disabled = true;
-                    if (btnRoadmapText) btnRoadmapText.textContent = "Valider le storyboard (Erreur lors de la génération)";
-                }
-            }
+            localStorage.setItem('vibeeditor_pending_creation', JSON.stringify(payload));
+            localStorage.removeItem('vibeeditor_storyboard_payload');
+            sessionStorage.removeItem('vibeeditor_storyboard_content');
+            const targetUrl = payload.channelId
+                ? `video_processus.html?channel=${encodeURIComponent(payload.channelId)}`
+                : 'video_processus.html';
+            window.location.assign(new URL(targetUrl, window.location.href).href);
         }
 
         // =========================================================================
@@ -6677,9 +7067,14 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     body: JSON.stringify({ content: roadmapContent })
                 });
                 const validationResult = await validationResponse.json().catch(() => ({}));
-                if (!validationResponse.ok || !validationResult.success || validationResult.sceneCount < 1) {
+                const validatedMomentCount = Math.max(
+                    Number(validationResult.sceneCount) || 0,
+                    Number(validationResult.momentCount) || 0
+                );
+                if (!validationResponse.ok || !validationResult.success || validatedMomentCount < 1) {
                     throw new Error(validationResult.error || 'Le serveur n’a pas confirmé la validation des scènes. Le storyboard est conservé.');
                 }
+                payload.storyboardSceneCount = validatedMomentCount;
 
                 // Sauvegarder dans localStorage pour la page de process
                 localStorage.setItem('vibeeditor_pending_creation', JSON.stringify(payload));
@@ -7212,17 +7607,33 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         // =========================================================================
         const API_KEY_GROQ = 'vibeeditor_api_key_groq';
         const API_KEY_OPENROUTER = 'vibeeditor_api_key_openrouter';
-        let agentRouterModels = [];
 
         let defaultKomboOrder = [
             { id: 'gemini', name: 'Google Gemini', desc: 'Modèle IA natif polyvalent', model: 'gemini-3.5-flash-lite', enabled: true },
             { id: 'groq', name: 'Groq Cloud AI', desc: 'Inférence éclair Qwen 3.8 & GPT-OSS 120B', model: 'qwen/qwen3.8-27b', enabled: true },
-            { id: 'openrouter', name: 'OpenRouter', desc: 'Nemotron 3 Nano Omni', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', enabled: true },
-            { id: 'agentrouter', name: 'AgentRouter', desc: 'Modèles testés et disponibles', model: 'deepseek-v4.1-flash', enabled: false },
-            { id: 'cloudflare', name: 'Cloudflare Workers AI', desc: 'Modèle IA Cloudflare', model: '@cf/meta/llama-3.1-8b-instruct', enabled: false }
+            { id: 'openrouter', name: 'OpenRouter', desc: 'Modèles gratuits OpenRouter', model: 'openrouter/free', enabled: true },
+            { id: 'cloudflare', name: 'Cloudflare Workers AI', desc: 'Modèle IA Cloudflare', model: '@cf/zai-org/glm-4.7-flash', enabled: false }
         ];
 
         let currentKomboOrder = [...defaultKomboOrder];
+
+        // Partagé avec le sélecteur Kombo de la page de création.
+        // L'API fusionne les réglages et conserve donc les clés déjà enregistrées.
+        window.applyKomboOrderFromPicker = async function(order) {
+            const cleaned = sanitizeKomboOrder(order);
+            if (!cleaned) throw new Error('La liste Kombo est vide ou invalide.');
+            const response = await fetch('/api/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ai_kombo_order: cleaned, ai_kombo_enabled: true })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.success) throw new Error(result.error || 'Enregistrement du Kombo impossible.');
+            currentKomboOrder = cleaned;
+            try { localStorage.setItem('autoframe_ai_kombo_order', JSON.stringify(cleaned)); } catch (_) {}
+            renderKomboListUI();
+            return true;
+        };
 
         function sanitizeKomboOrder(list) {
             if (!Array.isArray(list)) return null;
@@ -7263,16 +7674,20 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                         </select>
                     `;
                 } else if (item.id === 'openrouter') {
+                    const orModels = [
+                        { id: 'openrouter/free', label: 'openrouter/free (Auto modèles gratuits)' },
+                        { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'nvidia/nemotron-3-nano-omni-30b:free' }
+                    ];
+                    if (item.model && !orModels.some(m => m.id === item.model)) {
+                        orModels.unshift({ id: item.model, label: item.model });
+                    }
                     modelSelectHtml = `
-                        <select class="kombo-model-select" onchange="onKomboModelChanged(${index}, this.value)" title="Choisir le modèle OpenRouter">
-                            <option value="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" ${item.model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' ? 'selected' : ''}>nvidia/nemotron-3-nano-omni-30b</option>
+                        <select class="kombo-model-select" onchange="onKomboModelChanged(${index}, this.value)" title="Choisir le modèle OpenRouter par défaut">
+                            ${orModels.map(m => `<option value="${m.id}" ${item.model === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}
                         </select>
                     `;
-                } else if (item.id === 'agentrouter') {
-                    const modelId = String(item.model || 'deepseek-v4.1-flash').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    modelSelectHtml = `<input class="kombo-model-select" value="${modelId}" aria-label="Modèle AgentRouter" title="Modèle AgentRouter utilisé" readonly>`;
                 } else if (item.id === 'cloudflare') {
-                    modelSelectHtml = `<input class="kombo-model-select" value="${item.model || '@cf/meta/llama-3.1-8b-instruct'}" aria-label="Modèle Cloudflare Workers AI" readonly title="Modèle Cloudflare configuré">`;
+                    modelSelectHtml = `<input class="kombo-model-select" value="${item.model || '@cf/zai-org/glm-4.7-flash'}" aria-label="Modèle Cloudflare Workers AI" readonly title="Modèle Cloudflare configuré">`;
                 }
 
                 card.innerHTML = `
@@ -7339,7 +7754,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 if (providerId === 'groq') currentKey = document.getElementById('apiKeyGroq')?.value || '';
                 else if (providerId === 'gemini') currentKey = document.getElementById('apiKeyGoogle')?.value || '';
                 else if (providerId === 'openrouter') currentKey = document.getElementById('apiKeyOpenrouter')?.value || '';
-                else if (providerId === 'agentrouter') currentKey = document.getElementById('apiKeyAgentrouter')?.value || '';
                 else if (providerId === 'cloudflare') currentKey = document.getElementById('cloudflareApiToken')?.value || '';
 
                 const res = await fetch('/api/ai/test-provider', {
@@ -7350,7 +7764,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 });
                 const data = await res.json();
                 if (data.success) {
-                    if (typeof showToast === 'function') showToast(`${item.name || providerId} : Connexion réussie (${data.latencyMs}ms) !`);
+                    if (typeof showToast === 'function') showToast(`${item.name || providerId} : scène JSON exploitable (${data.latencyMs}ms) !`);
                     if (btnEl) btnEl.innerHTML = `<span style="color:#ffffff;">✓ ${data.latencyMs}ms</span>`;
                 } else {
                     const errStr = data.error || 'Erreur inconnue';
@@ -7404,7 +7818,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     });
                     const data = await res.json();
                     if (data.success) {
-                        box.innerHTML += `<div style="color:#ffffff;">  ✓ [${priorityText}] ${item.name} : ${data.latencyMs}ms - Réponse valide reçue</div>`;
+                        box.innerHTML += `<div style="color:#ffffff;">  ✓ [${priorityText}] ${item.name} : scène JSON exploitable (${data.latencyMs}ms)</div>`;
                     } else {
                         box.innerHTML += `<div style="color:#a1a1aa;">  ✗ [${priorityText}] ${item.name} : ${data.error || 'Erreur'}</div>`;
                     }
@@ -7445,50 +7859,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 groqItem.model = 'qwen/qwen3.8-27b';
             }
         }
-
-        async function loadAgentRouterModels(showFeedback = true) {
-            const key = document.getElementById('apiKeyAgentrouter')?.value?.trim() || '';
-            const button = document.getElementById('btnLoadAgentrouterModels');
-            const status = document.getElementById('agentrouterModelsStatus');
-            clearTimeout(window.agentRouterStatusTimer);
-            const showStatus = message => {
-                if (status) status.textContent = message;
-                window.agentRouterStatusTimer = setTimeout(() => { if (status) status.textContent = ''; }, 5000);
-            };
-            if (!key) {
-                showStatus('Saisis d’abord ta clé API.');
-                if (showFeedback && typeof showToast === 'function') showToast('Ajoute la clé API AgentRouter dans les paramètres.', 'error');
-                return false;
-            }
-            if (button) { button.disabled = true; button.textContent = 'Chargement…'; }
-            showStatus('Test des modèles…');
-            try {
-                const response = await fetch('/api/ai/agentrouter-models', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ apiKey: key })
-                });
-                const data = await response.json();
-                if (!response.ok || !data.success) throw new Error(data.error || `AgentRouter HTTP ${response.status}`);
-                if (!Array.isArray(data.models) || !data.models.length) throw new Error(`Aucun modèle n’a répondu parmi ${data.checked || 0} modèles du catalogue.`);
-                agentRouterModels = data.models;
-                const item = currentKomboOrder.find(entry => entry.id === 'agentrouter');
-                if (item && !agentRouterModels.some(model => model.id === item.model)) {
-                    item.model = agentRouterModels.find(model => /deepseek-v4\.1-flash/i.test(model.id))?.id || agentRouterModels[0].id;
-                }
-                if (item) item.enabled = true;
-                showStatus(`${agentRouterModels.length}/${data.checked} modèles répondent.`);
-                renderKomboListUI();
-                if (showFeedback && typeof showToast === 'function') showToast(`${agentRouterModels.length} modèle(s) AgentRouter testé(s) et fonctionnel(s).`);
-                return true;
-            } catch (error) {
-                showStatus(`Échec : ${error.message}`);
-                if (showFeedback && typeof showToast === 'function') showToast(`AgentRouter : ${error.message}`, 'error');
-                return false;
-            } finally {
-                if (button) { button.disabled = false; button.textContent = 'Charger les modèles'; }
-            }
-        }
-        window.loadAgentRouterModels = loadAgentRouterModels;
 
         // CHARGEMENT INITIAL (LocalStorage + /api/settings api_config.json)
         window.addEventListener('load', async () => {
@@ -7577,29 +7947,20 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                     }
                     if (document.getElementById('cloudflareAccountId')) document.getElementById('cloudflareAccountId').value = cfg.cloudflare_account_id || '';
                     if (document.getElementById('cloudflareApiToken')) document.getElementById('cloudflareApiToken').value = cfg.cloudflare_api_token || '';
-                    if (document.getElementById('apiKeyAgentrouter')) document.getElementById('apiKeyAgentrouter').value = cfg.agentrouter_api_key || '';
                     if (Array.isArray(cfg.ai_kombo_order) && cfg.ai_kombo_order.length > 0) {
-                        const cleaned = sanitizeKomboOrder(cfg.ai_kombo_order);
+                        const cleaned = sanitizeKomboOrder(cfg.ai_kombo_order.filter(x => x && x.id !== 'agentrouter' && x.id !== 'github'));
                         if (cleaned) currentKomboOrder = cleaned;
                         normalizeKomboModels(currentKomboOrder);
                     }
                     if (!currentKomboOrder.some(item => item.id === 'cloudflare')) {
-                        currentKomboOrder.push({ id: 'cloudflare', name: 'Cloudflare Workers AI', desc: 'Modèle IA Cloudflare', model: cfg.cloudflare_model || '@cf/meta/llama-3.1-8b-instruct', enabled: Boolean(cfg.cloudflare_account_id && cfg.cloudflare_api_token) });
+                        currentKomboOrder.push({ id: 'cloudflare', name: 'Cloudflare Workers AI', desc: 'Modèle IA Cloudflare', model: cfg.cloudflare_model || '@cf/zai-org/glm-4.7-flash', enabled: Boolean(cfg.cloudflare_account_id && cfg.cloudflare_api_token) });
                     }
                     const cloudflareItem = currentKomboOrder.find(item => item.id === 'cloudflare');
                     if (cloudflareItem) {
-                        cloudflareItem.model = cfg.cloudflare_model || cloudflareItem.model || '@cf/meta/llama-3.1-8b-instruct';
+                        cloudflareItem.model = ['@cf/meta/llama-1-8b-instruct', '@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'].includes(cfg.cloudflare_model) ? '@cf/zai-org/glm-4.7-flash' : (cfg.cloudflare_model || cloudflareItem.model || '@cf/zai-org/glm-4.7-flash');
                         cloudflareItem.enabled = Boolean(cfg.cloudflare_account_id && cfg.cloudflare_api_token);
                     }
-                    if (!currentKomboOrder.some(item => item.id === 'agentrouter')) {
-                        currentKomboOrder.push({ id: 'agentrouter', name: 'AgentRouter', desc: 'Modèles testés et disponibles', model: cfg.agentrouter_model || 'deepseek-v4.1-flash', enabled: Boolean(cfg.agentrouter_api_key) });
-                    } else {
-                        const agentrouterItem = currentKomboOrder.find(item => item.id === 'agentrouter');
-                        if (cfg.agentrouter_model) agentrouterItem.model = cfg.agentrouter_model;
-                        if (cfg.agentrouter_api_key) agentrouterItem.enabled = true;
-                    }
                     renderKomboListUI();
-                    if (cfg.agentrouter_api_key) loadAgentRouterModels(false);
 
                     if (cfg.gemini_model) {
                         setGeminiModelUI(cfg.gemini_model);
@@ -8129,32 +8490,37 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         window.addEventListener('scroll', handleSettingsScroll, { passive: true });
 
         async function saveSettings() {
-            const ttsEngine = document.getElementById('prefTtsEngine') ? document.getElementById('prefTtsEngine').value : 'elevenlabs';
+            try {
+            const readSetting = (id, fallback = '') => {
+                const field = document.getElementById(id);
+                return field ? field.value : fallback;
+            };
+            const ttsEngine = readSetting('prefTtsEngine', 'elevenlabs');
             localStorage.setItem(PREF_KEY_TTS_ENGINE, ttsEngine);
-            const format = document.getElementById('prefFormat').value;
-            const fps = document.getElementById('prefFps').value;
-            const quality = document.getElementById('prefQuality').value;
-            const template = document.getElementById('prefTemplate').value;
-            const subtitleStyle = document.getElementById('prefSubtitleStyle') ? document.getElementById('prefSubtitleStyle').value : (localStorage.getItem(PREF_KEY_SUBTITLE_STYLE) || 'type-wordbyword');
+            const format = readSetting('prefFormat', localStorage.getItem(PREF_KEY_FORMAT) || '16:9');
+            const fps = readSetting('prefFps', localStorage.getItem(PREF_KEY_FPS) || '30');
+            const quality = readSetting('prefQuality', localStorage.getItem(PREF_KEY_QUALITY) || 'high');
+            const template = readSetting('prefTemplate', localStorage.getItem(PREF_KEY_TEMPLATE) || 'none');
+            const subtitleStyle = readSetting('prefSubtitleStyle', localStorage.getItem(PREF_KEY_SUBTITLE_STYLE) || 'type-wordbyword');
             
-            let geminiModel = document.getElementById('prefGeminiModel') ? document.getElementById('prefGeminiModel').value : 'gemini-3.5-flash-lite';
+            let geminiModel = readSetting('prefGeminiModel', localStorage.getItem(PREF_KEY_GEMINI_MODEL) || 'gemini-3.5-flash-lite');
             if (geminiModel === 'custom') {
                 const customVal = (document.getElementById('customGeminiModel')?.value || '').trim();
                 if (customVal) geminiModel = customVal;
             }
             localStorage.setItem(PREF_KEY_GEMINI_MODEL, geminiModel);
 
-            const googleKey = document.getElementById('apiKeyGoogle').value.trim();
-            const tavilyKey = document.getElementById('apiKeyTavily')?.value.trim() || '';
-            const elevenlabsKey = document.getElementById('apiKeyElevenlabs').value.trim();
-            const elevenlabsVoice = document.getElementById('elevenlabsVoiceId').value.trim();
-            const elevenlabsModel = document.getElementById('elevenlabsModelId').value.trim();
-            const pixabayKey = document.getElementById('apiKeyPixabay').value.trim();
-            const coverrKey = document.getElementById('apiKeyCoverr') ? document.getElementById('apiKeyCoverr').value.trim() : '';
-            const brandfetchKey = document.getElementById('apiKeyBrandfetch').value.trim();
-            const bgRemoveKey = document.getElementById('apiKeyBgRemove').value.trim();
-            const sketchfabToken = document.getElementById('apiKeySketchfab') ? document.getElementById('apiKeySketchfab').value.trim() : '';
-            const edgeVoice = document.getElementById('edgeVoiceId') ? document.getElementById('edgeVoiceId').value : 'fr-FR-HenriNeural';
+            const googleKey = readSetting('apiKeyGoogle', localStorage.getItem(API_KEY_GOOGLE) || '').trim();
+            const tavilyKey = readSetting('apiKeyTavily', localStorage.getItem(API_KEY_TAVILY) || '').trim();
+            const elevenlabsKey = readSetting('apiKeyElevenlabs', localStorage.getItem(API_KEY_ELEVENLABS) || '').trim();
+            const elevenlabsVoice = readSetting('elevenlabsVoiceId', localStorage.getItem(ELEVENLABS_VOICE_ID) || '').trim();
+            const elevenlabsModel = readSetting('elevenlabsModelId', localStorage.getItem(ELEVENLABS_MODEL_ID) || '').trim();
+            const pixabayKey = readSetting('apiKeyPixabay', localStorage.getItem(API_KEY_PIXABAY) || '').trim();
+            const coverrKey = readSetting('apiKeyCoverr', localStorage.getItem(API_KEY_COVERR) || '').trim();
+            const brandfetchKey = readSetting('apiKeyBrandfetch', localStorage.getItem(API_KEY_BRANDFETCH) || '').trim();
+            const bgRemoveKey = readSetting('apiKeyBgRemove', localStorage.getItem(API_KEY_BG_REMOVE) || '').trim();
+            const sketchfabToken = readSetting('apiKeySketchfab', localStorage.getItem(API_KEY_SKETCHFAB) || '').trim();
+            const edgeVoice = readSetting('edgeVoiceId', localStorage.getItem(EDGE_VOICE_ID) || 'fr-FR-HenriNeural');
 
             // LocalStorage
             localStorage.setItem(PREF_KEY_FORMAT, format);
@@ -8175,8 +8541,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             localStorage.setItem(EDGE_VOICE_ID, edgeVoice);
 
             // Synchronisation avec api_config.json via /api/settings
+            let serverSaved = false;
             try {
-                await fetch('/api/settings', {
+                const response = await fetch('/api/settings', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -8189,8 +8556,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                                                 
                         groq_api_key: (document.getElementById('apiKeyGroq')?.value || '').trim(),
                         openrouter_api_key: (document.getElementById('apiKeyOpenrouter')?.value || '').trim(),
-                        agentrouter_api_key: (document.getElementById('apiKeyAgentrouter')?.value || '').trim(),
-                        agentrouter_model: currentKomboOrder.find(item => item.id === 'agentrouter')?.model || 'deepseek-v4.1-flash',
                         cloudflare_account_id: (document.getElementById('cloudflareAccountId')?.value || '').trim(),
                         cloudflare_api_token: (document.getElementById('cloudflareApiToken')?.value || '').trim(),
                         ai_kombo_order: currentKomboOrder,
@@ -8209,6 +8574,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                         edge_voice_id: edgeVoice
                     })
                 });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || result.success !== true) {
+                    throw new Error(result.error || `Erreur HTTP ${response.status}`);
+                }
+                serverSaved = true;
             } catch (e) {
                 console.warn('Erreur synchronisation /api/settings:', e);
             }
@@ -8222,12 +8592,29 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
             const toast = document.getElementById('toast');
             if (toast) {
+                const toastText = toast.querySelector('span');
+                if (toastText) {
+                    toastText.textContent = serverSaved
+                        ? 'Paramètres enregistrés avec succès !'
+                        : 'Paramètres gardés sur cet appareil, mais non enregistrés sur le serveur.';
+                }
                 toast.classList.add('show');
                 setTimeout(() => {
                     toast.classList.remove('show');
                 }, 2600);
             } else if (typeof showToast === 'function') {
-                showToast('Paramètres enregistrés avec succès !');
+                showToast(serverSaved
+                    ? 'Paramètres enregistrés avec succès !'
+                    : 'Paramètres gardés sur cet appareil, mais non enregistrés sur le serveur.');
+            }
+            } catch (e) {
+                console.error('Erreur pendant la sauvegarde des paramètres:', e);
+                const message = e && e.message ? e.message : 'Erreur inconnue';
+                if (typeof showToast === 'function') {
+                    showToast(`Échec de la sauvegarde : ${message}`, '⚠️');
+                } else {
+                    window.alert(`Échec de la sauvegarde : ${message}`);
+                }
             }
         }
 
@@ -8431,22 +8818,15 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
 
       const tests = [
         { label: 'Google AI Studio · Gemini', fieldId: 'apiKeyGoogle', test: async key => getApiTestResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`), key) },
-        { label: 'AgentRouter', fieldId: 'apiKeyAgentrouter', test: async key => {
-          const response = await fetch('/api/ai/agentrouter-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: key }) });
-          const data = await response.json().catch(() => ({}));
-          return response.ok && data.success && Array.isArray(data.models) && data.models.length
-            ? { state: 'success', message: `${data.models.length} modèle(s) ont répondu.` }
-            : { state: 'error', message: data.error || `Le serveur local a renvoyé HTTP ${response.status}.` };
-        } },
         { label: 'Cloudflare Workers AI', fieldId: 'cloudflareApiToken', test: async key => {
           const item = currentKomboOrder.find(entry => entry.id === 'cloudflare');
           const response = await fetch('/api/ai/test-provider', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-            provider: 'cloudflare', model: item?.model || '@cf/meta/llama-3.1-8b-instruct', apiKey: key,
+            provider: 'cloudflare', model: ['@cf/meta/llama-1-8b-instruct', '@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'].includes(item?.model) ? '@cf/zai-org/glm-4.7-flash' : (item?.model || '@cf/zai-org/glm-4.7-flash'), apiKey: key,
             accountId: document.getElementById('cloudflareAccountId')?.value || ''
           }) });
           const data = await response.json().catch(() => ({}));
           return response.ok && data.success
-            ? { state: 'success', message: `Connexion réussie (${data.latencyMs} ms).` }
+            ? { state: 'success', message: `Scène JSON exploitable (${data.latencyMs} ms).` }
             : { state: 'error', message: data.error || `Le serveur local a renvoyé HTTP ${response.status}.` };
         } },
         { label: 'Tavily · Recherche web', fieldId: 'apiKeyTavily', test: async key => {
@@ -8534,7 +8914,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
       { id: 'gemini', category: 'ia', label: 'Google Gemini', fields: ['apiKeyGoogle'] },
       { id: 'groq', category: 'ia', label: 'Groq', fields: ['apiKeyGroq'] },
       { id: 'openrouter', category: 'ia', label: 'OpenRouter', fields: ['apiKeyOpenrouter'] },
-      { id: 'agentrouter', category: 'ia', label: 'AgentRouter', fields: ['apiKeyAgentrouter'] },
       { id: 'cloudflare', category: 'ia', label: 'Cloudflare Workers AI', fields: ['cloudflareAccountId', 'cloudflareApiToken'] },
       { id: 'elevenlabs', category: 'voice', label: 'ElevenLabs', fields: ['apiKeyElevenlabs'] },
       { id: 'tavily', category: 'web', label: 'Tavily', fields: ['apiKeyTavily'] },
@@ -8596,17 +8975,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
       const service = apiServiceCatalog.find(item => item.id === serviceId);
       const status = document.getElementById('apiServiceTestStatus');
       if (!service) return;
-      if (serviceId === 'agentrouter') {
-        if (status) status.textContent = 'Test des modèles AgentRouter…';
-        if (button) { button.disabled = true; button.textContent = 'Test…'; }
-        try {
-          const ok = await loadAgentRouterModels(true);
-          if (status) status.textContent = ok ? 'Connexion réussie.' : 'Échec du test. Consulte le message affiché.';
-        } finally {
-          if (button) { button.disabled = false; button.textContent = 'Tester'; }
-        }
-        return;
-      }
       if (serviceId === 'cloudflare') {
         if (status) status.textContent = 'Test de Cloudflare Workers AI…';
         const ok = await testProviderQuick('cloudflare', button);

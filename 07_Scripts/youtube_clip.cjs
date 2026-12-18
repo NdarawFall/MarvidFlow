@@ -11,24 +11,154 @@
  * Utilise yt-dlp natif et le binaire FFmpeg embarqué de @ffmpeg-installer/ffmpeg
  */
 
-const { spawn, execSync, exec } = require('child_process');
+const { spawn, spawnSync, execSync, exec } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
+function resolveYtDlpRunner() {
+    const bundledCandidates = [];
+    if (process.resourcesPath) bundledCandidates.push(path.join(process.resourcesPath, 'bin', 'yt-dlp.exe'));
+    bundledCandidates.push(path.join(__dirname, '..', 'resources', 'bin', 'yt-dlp.exe'));
+    const candidates = process.env.YT_DLP_PATH
+        ? [[process.env.YT_DLP_PATH, []]]
+        : (process.platform === 'win32'
+            ? [...bundledCandidates.filter(fs.existsSync).map(file => [file, []]), ...findWindowsPythonScripts(), ['yt-dlp.exe', []], ['yt-dlp', []], ['py', ['-m', 'yt_dlp']], ['python', ['-m', 'yt_dlp']]]
+            : [['yt-dlp', []], ['python3', ['-m', 'yt_dlp']], ['python', ['-m', 'yt_dlp']]]);
+    for (const [command, prefixArgs] of candidates) {
+        try {
+            const resolvedCommand = findExecutableOnPath(command) || command;
+            const result = spawnSync(resolvedCommand, [...prefixArgs, '--version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+            if (result.status === 0 && String(result.stdout || '').trim()) {
+                return { command: resolvedCommand, prefixArgs, version: String(result.stdout).trim().split(/\r?\n/)[0] };
+            }
+            // L'environnement de développement peut interdire l'exécution des
+            // binaires externes (EPERM) tout en laissant le fichier installé.
+            if (result.error?.code === 'EPERM' && path.isAbsolute(resolvedCommand) && fs.existsSync(resolvedCommand) && /^yt-dlp(?:\.exe)?$/i.test(path.basename(resolvedCommand))) {
+                return { command: resolvedCommand, prefixArgs, version: 'Installé (version non vérifiée ici)', unverified: true };
+            }
+        } catch (_) {}
+    }
+    return null;
+}
+
+function findWindowsPythonScripts() {
+    const candidates = [];
+    const roots = [
+        process.env.APPDATA && path.join(process.env.APPDATA, 'Python'),
+        process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Python')
+    ].filter(Boolean);
+    for (const root of roots) {
+        try {
+            for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+                if (!entry.isDirectory() || !/^Python\d+$/i.test(entry.name)) continue;
+                const executable = path.join(root, entry.name, 'Scripts', 'yt-dlp.exe');
+                if (fs.existsSync(executable)) candidates.push([executable, []]);
+            }
+        } catch (_) {}
+    }
+    return candidates;
+}
+
+function findExecutableOnPath(command) {
+    if (path.isAbsolute(command)) return fs.existsSync(command) ? command : null;
+    const extensions = process.platform === 'win32'
+        ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';')
+        : [''];
+    const commandHasExtension = Boolean(path.extname(command));
+    for (const directory of String(process.env.PATH || '').split(path.delimiter)) {
+        if (!directory) continue;
+        const cleanDirectory = directory.replace(/^"|"$/g, '');
+        const exactCandidate = path.join(cleanDirectory, command);
+        if (fs.existsSync(exactCandidate)) return exactCandidate;
+        if (commandHasExtension) continue;
+        for (const extension of extensions) {
+            const candidate = path.join(cleanDirectory, command + extension.toLowerCase());
+            if (fs.existsSync(candidate)) return candidate;
+            const upperCandidate = path.join(cleanDirectory, command + extension.toUpperCase());
+            if (fs.existsSync(upperCandidate)) return upperCandidate;
+        }
+    }
+    return null;
+}
+
+function getYtDlpAvailability() {
+    const runner = resolveYtDlpRunner();
+    return runner
+        ? { available: true, version: runner.version, unverified: Boolean(runner.unverified), ...(runner.unverified ? { error: 'Le binaire est présent, mais l’environnement actuel interdit de vérifier sa version.' } : {}) }
+        : { available: false, version: null, error: 'yt-dlp est absent de cette installation. Réinstalle MarvidFlow depuis un installateur complet ou contacte le support.' };
+}
+
+function spawnYtDlp(args, options = {}) {
+    const runner = resolveYtDlpRunner();
+    if (!runner) {
+        const error = new Error(getYtDlpAvailability().error);
+        error.code = 'YTDLP_NOT_FOUND';
+        throw error;
+    }
+    return spawn(runner.command, [...runner.prefixArgs, ...args], { windowsHide: true, ...options });
+}
+
+function formatYtDlpSpawnError(error) {
+    if (error?.code === 'EPERM') return new Error('yt-dlp est installé, mais Windows ou l’environnement courant a refusé son exécution (EPERM). Vérifie les autorisations de lancement du binaire.');
+    if (error?.code === 'ENOENT') return new Error(getYtDlpAvailability().error);
+    return error;
+}
+
+function readVideoJson(url, maxBuffer = 10 * 1024 * 1024) {
+    const cleanUrl = sanitizeYoutubeUrl(url);
+    if (!cleanUrl) return Promise.reject(new Error('URL YouTube invalide ou manquante'));
+    return new Promise((resolve, reject) => {
+        let stdout = '';
+        let stderr = '';
+        let size = 0;
+        let proc;
+        try { proc = spawnYtDlp(['--dump-single-json', '--no-warnings', '--no-playlist', cleanUrl]); }
+        catch (error) { reject(error); return; }
+        proc.stdout.on('data', chunk => {
+            size += chunk.length;
+            if (size > maxBuffer) { proc.kill(); reject(new Error('Les métadonnées YouTube dépassent la taille autorisée.')); return; }
+            stdout += chunk.toString();
+        });
+        proc.stderr.on('data', chunk => { stderr += chunk.toString(); });
+        proc.on('error', error => reject(formatYtDlpSpawnError(error)));
+        proc.on('close', code => {
+            if (code !== 0) return reject(new Error(`yt-dlp n’a pas pu lire cette vidéo. ${stderr.trim().slice(-500)}`));
+            try { resolve(JSON.parse(stdout)); }
+            catch (_) { reject(new Error('yt-dlp a renvoyé des métadonnées vidéo illisibles.')); }
+        });
+    });
+}
+
 // Résolution de FFmpeg
+let verifiedFfmpegPath = null;
 function getFfmpegPath() {
+    if (verifiedFfmpegPath) return verifiedFfmpegPath;
+
+    const candidates = [];
+    if (process.env.FFMPEG_PATH) candidates.push(process.env.FFMPEG_PATH);
     try {
         const installer = require('@ffmpeg-installer/ffmpeg');
-        if (installer && installer.path && fs.existsSync(installer.path)) {
-            return installer.path;
+        if (installer?.path) candidates.push(installer.path);
+    } catch (_) {}
+    candidates.push(path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe'));
+    const systemFfmpeg = findExecutableOnPath(process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+        || findExecutableOnPath('ffmpeg');
+    if (systemFfmpeg) candidates.push(systemFfmpeg);
+    candidates.push('ffmpeg');
+
+    let lastFailure = '';
+    for (const candidate of [...new Set(candidates)]) {
+        if (path.isAbsolute(candidate) && !fs.existsSync(candidate)) continue;
+        const check = spawnSync(candidate, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+        if (check.status === 0 && /ffmpeg version/i.test(`${check.stdout || ''}\n${check.stderr || ''}`)) {
+            verifiedFfmpegPath = candidate;
+            console.info(`[YouTube] FFmpeg validé : ${candidate}`);
+            return verifiedFfmpegPath;
         }
-    } catch (e) {}
-
-    const localFfmpeg = path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe');
-    if (fs.existsSync(localFfmpeg)) return localFfmpeg;
-
-    return 'ffmpeg';
+        lastFailure = check.error?.message || `code ${check.status ?? 'inconnu'}`;
+    }
+    throw new Error(`FFmpeg est introuvable ou ne démarre pas. Vérifie FFMPEG_PATH ou l’installation de FFmpeg. Dernière erreur : ${lastFailure || 'aucun exécutable détecté'}`);
 }
 
 // Nettoyage / normalisation d'URL YouTube
@@ -50,18 +180,7 @@ function sanitizeYoutubeUrl(url) {
 
 // Récupération des métadonnées (titre, durée, miniature, etc.)
 function getVideoInfo(url) {
-    return new Promise((resolve, reject) => {
-        const cleanUrl = sanitizeYoutubeUrl(url);
-        if (!cleanUrl) return reject(new Error('URL YouTube invalide ou manquante'));
-
-        const cmd = `yt-dlp --dump-json --no-warnings --no-playlist "${cleanUrl}"`;
-        exec(cmd, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-            if (err) {
-                return reject(new Error(`Erreur récupération info : ${err.message}`));
-            }
-            try {
-                const info = JSON.parse(stdout);
-                resolve({
+    return readVideoJson(url).then(info => ({
                     id: info.id,
                     title: info.title,
                     duration: info.duration,
@@ -71,12 +190,7 @@ function getVideoInfo(url) {
                     subtitles: Object.keys(info.subtitles || {}),
                     autoCaptions: Object.keys(info.automatic_captions || {}),
                     description: (info.description || '').slice(0, 300)
-                });
-            } catch (parseErr) {
-                reject(new Error('Impossible d\'analyser la réponse de yt-dlp'));
-            }
-        });
-    });
+                }));
 }
 
 // Formatage secondes -> HH:MM:SS
@@ -91,17 +205,7 @@ function formatSeconds(sec) {
 
 // Récupération complète et export des données de la vidéo (titre, tags, stats, description, etc.)
 function getVideoData({ url, outputPath = null }) {
-    return new Promise((resolve, reject) => {
-        const cleanUrl = sanitizeYoutubeUrl(url);
-        if (!cleanUrl) return reject(new Error('URL YouTube invalide ou manquante'));
-
-        const cmd = `yt-dlp --dump-json --no-warnings --no-playlist "${cleanUrl}"`;
-        exec(cmd, { maxBuffer: 15 * 1024 * 1024 }, (err, stdout, stderr) => {
-            if (err) {
-                return reject(new Error(`Erreur récupération données : ${err.message}`));
-            }
-            try {
-                const raw = JSON.parse(stdout);
+    return readVideoJson(url, 15 * 1024 * 1024).then(raw => {
                 const data = {
                     id: raw.id,
                     title: raw.title,
@@ -117,7 +221,7 @@ function getVideoData({ url, outputPath = null }) {
                     tags: Array.isArray(raw.tags) ? raw.tags : [],
                     categories: Array.isArray(raw.categories) ? raw.categories : [],
                     thumbnail: raw.thumbnail || '',
-                    webpageUrl: raw.webpage_url || cleanUrl,
+                    webpageUrl: raw.webpage_url || sanitizeYoutubeUrl(url),
                     fps: raw.fps || 30,
                     resolution: raw.resolution || (raw.width && raw.height ? `${raw.width}x${raw.height}` : '1080p')
                 };
@@ -125,7 +229,7 @@ function getVideoData({ url, outputPath = null }) {
                 let savedPath = null;
                 let relPath = null;
                 if (outputPath) {
-                    const rootDir = path.resolve(__dirname, '..');
+                    const rootDir = process.env.VIBE_USER_DATA || path.resolve(__dirname, '..');
                     savedPath = path.isAbsolute(outputPath) ? outputPath : path.resolve(rootDir, outputPath);
                     const targetDir = path.dirname(savedPath);
                     if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
@@ -133,16 +237,12 @@ function getVideoData({ url, outputPath = null }) {
                     relPath = path.relative(rootDir, savedPath).replace(/\\/g, '/');
                 }
 
-                resolve({
+                return {
                     success: true,
                     data,
                     savedPath,
                     relativePath: relPath
-                });
-            } catch (parseErr) {
-                reject(new Error('Impossible d\'analyser les données de yt-dlp'));
-            }
-        });
+                };
     });
 }
 
@@ -216,7 +316,7 @@ function getVideoTranscript(url, preferredLang = 'fr') {
             cleanUrl
         ];
 
-        const proc = spawn('yt-dlp', args);
+        const proc = spawnYtDlp(args);
         let stderrData = '';
 
         proc.stderr.on('data', d => { stderrData += d.toString(); });
@@ -270,14 +370,15 @@ function downloadThumbnail({ url, outputPath = null }) {
                 if (matchShort) videoId = matchShort[1];
             }
 
-            const assetsDir = path.join(__dirname, '..', '01_Assets', 'Images');
+            const dataRoot = process.env.VIBE_USER_DATA || path.resolve(__dirname, '..');
+            const assetsDir = path.join(dataRoot, '01_Assets', 'Images');
             if (!fs.existsSync(assetsDir)) fs.mkdirSync(assetsDir, { recursive: true });
 
             let targetOut = outputPath;
             if (!targetOut) {
                 targetOut = path.join(assetsDir, `youtube_thumb_${videoId || Date.now()}.jpg`);
             } else if (!path.isAbsolute(targetOut)) {
-                targetOut = path.join(__dirname, '..', targetOut);
+                targetOut = path.join(dataRoot, targetOut);
             }
 
             const targetDir = path.dirname(targetOut);
@@ -285,10 +386,12 @@ function downloadThumbnail({ url, outputPath = null }) {
 
             console.log(`[YouTube Thumbnail] Téléchargement de la miniature pour : ${cleanUrl}`);
 
-            const cmd = `yt-dlp --no-warnings --skip-download --write-thumbnail --convert-thumbnails jpg -o "${targetOut.replace(/\.jpg$/i, '')}" "${cleanUrl}"`;
-
-            exec(cmd, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-                if (err) {
+            const proc = spawnYtDlp(['--no-warnings', '--skip-download', '--write-thumbnail', '--convert-thumbnails', 'jpg', '-o', `${targetOut.replace(/\.jpg$/i, '')}.%(ext)s`, cleanUrl], { stdio: ['ignore', 'pipe', 'pipe'] });
+            let stderr = '';
+            proc.stderr.on('data', chunk => { stderr += chunk.toString(); });
+            proc.on('error', err => reject(formatYtDlpSpawnError(err)));
+            proc.on('close', code => {
+                if (code !== 0) {
                     if (videoId) {
                         const https = require('https');
                         const cdnUrl = `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`;
@@ -298,7 +401,7 @@ function downloadThumbnail({ url, outputPath = null }) {
                                 res.pipe(file);
                                 file.on('finish', () => {
                                     file.close(() => {
-                                        const rel = path.relative(path.join(__dirname, '..'), targetOut).replace(/\\/g, '/');
+                                        const rel = path.relative(dataRoot, targetOut).replace(/\\/g, '/');
                                         return resolve({ success: true, localPath: targetOut, relativePath: rel, videoId });
                                     });
                                 });
@@ -309,7 +412,7 @@ function downloadThumbnail({ url, outputPath = null }) {
                                     fbRes.pipe(fbFile);
                                     fbFile.on('finish', () => {
                                         fbFile.close(() => {
-                                            const rel = path.relative(path.join(__dirname, '..'), targetOut).replace(/\\/g, '/');
+                                            const rel = path.relative(dataRoot, targetOut).replace(/\\/g, '/');
                                             resolve({ success: true, localPath: targetOut, relativePath: rel, videoId });
                                         });
                                     });
@@ -318,18 +421,18 @@ function downloadThumbnail({ url, outputPath = null }) {
                         }).on('error', reject);
                         return;
                     }
-                    return reject(new Error(`Erreur téléchargement miniature : ${err.message}`));
+                    return reject(new Error(`Erreur téléchargement miniature : ${stderr.trim().slice(-500) || `yt-dlp code ${code}`}`));
                 }
 
                 if (fs.existsSync(targetOut)) {
-                    const rel = path.relative(path.join(__dirname, '..'), targetOut).replace(/\\/g, '/');
+                    const rel = path.relative(dataRoot, targetOut).replace(/\\/g, '/');
                     return resolve({ success: true, localPath: targetOut, relativePath: rel, videoId });
                 }
 
                 const baseWithoutExt = targetOut.replace(/\.jpg$/i, '');
                 const found = [baseWithoutExt + '.jpg', baseWithoutExt + '.webp', baseWithoutExt + '.png'].find(p => fs.existsSync(p));
                 if (found) {
-                    const rel = path.relative(path.join(__dirname, '..'), found).replace(/\\/g, '/');
+                    const rel = path.relative(dataRoot, found).replace(/\\/g, '/');
                     return resolve({ success: true, localPath: found, relativePath: rel, videoId });
                 }
 
@@ -342,13 +445,13 @@ function downloadThumbnail({ url, outputPath = null }) {
 }
 
 // Téléchargement d'une vidéo complète ou d'un extrait précis
-function downloadClip({ url, start, end, outputPath, format = 'mp4', mute = false, maxHeight = 1080 }) {
+function downloadClip({ url, start, end, outputPath, format = 'mp4', mute = false, maxHeight = 1080, onProgress = null, optimize = true }) {
     return new Promise((resolve, reject) => {
         const cleanUrl = sanitizeYoutubeUrl(url);
         if (!cleanUrl) return reject(new Error('URL YouTube invalide'));
 
         const ffmpegPath = getFfmpegPath();
-        const rootDir = path.resolve(__dirname, '..');
+        const rootDir = process.env.VIBE_USER_DATA || path.resolve(__dirname, '..');
         
         let targetOut = outputPath;
         if (!targetOut) {
@@ -366,7 +469,9 @@ function downloadClip({ url, start, end, outputPath, format = 'mp4', mute = fals
         const args = [
             '--ffmpeg-location', ffmpegPath,
             '--no-playlist',
-            '--no-warnings'
+            '--no-warnings',
+            '--newline',
+            '--progress'
         ];
 
         // Extrait précis avec timestamps (ex: 00:01:10 ou 70)
@@ -392,27 +497,44 @@ function downloadClip({ url, start, end, outputPath, format = 'mp4', mute = fals
             console.log(`[YouTube Clip] Extrait ciblé : de ${start || 'début'} à ${end || 'fin'}`);
         }
 
-        const proc = spawn('yt-dlp', args);
+        let proc;
+        try { proc = spawnYtDlp(args); }
+        catch (error) { reject(error); return; }
         let logOutput = '';
+        let progressBuffer = '';
 
-        proc.stdout.on('data', d => {
-            const str = d.toString();
-            logOutput += str;
-            // Affiche l'avancement pourcentage
-            const match = str.match(/\[download\]\s+(\d+\.?\d*\%)/);
-            if (match) {
-                process.stdout.write(`\r[Téléchargement] ${match[1]}... `);
+        const onOutput = chunk => {
+            const str = chunk.toString();
+            logOutput = (logOutput + str).slice(-12000);
+            progressBuffer = (progressBuffer + str).slice(-3000);
+            const lines = progressBuffer.split(/\r?\n/);
+            progressBuffer = lines.pop() || '';
+            for (const line of lines) {
+                const match = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%/i);
+                if (match && typeof onProgress === 'function') onProgress({ percent: Math.max(0, Math.min(100, Number(match[1]))), message: 'Téléchargement depuis YouTube' });
             }
-        });
+        };
 
-        proc.stderr.on('data', d => {
-            logOutput += d.toString();
-        });
+        proc.stdout.on('data', onOutput);
+        proc.stderr.on('data', onOutput);
+        proc.on('error', error => reject(formatYtDlpSpawnError(error)));
 
         proc.on('close', code => {
-            console.log('');
-            if (code !== 0 && !fs.existsSync(targetOut)) {
-                return reject(new Error(`yt-dlp a échoué (code ${code}). Logs : ${logOutput.slice(-400)}`));
+            if (code !== 0 || !fs.existsSync(targetOut)) {
+                return reject(new Error(`yt-dlp a échoué (code ${code}). Logs : ${logOutput.slice(-2500)}`));
+            }
+            if (!fs.statSync(targetOut).size) {
+                try { fs.unlinkSync(targetOut); } catch (_) {}
+                return reject(new Error('Le fichier téléchargé est vide.'));
+            }
+            if (typeof onProgress === 'function') onProgress({ percent: 100, message: optimize ? 'Finalisation du fichier' : 'Vérification du fichier téléchargé' });
+            if (!optimize) {
+                return resolve({
+                    success: true,
+                    filePath: targetOut,
+                    fileName: path.basename(targetOut),
+                    relativePath: path.relative(rootDir, targetOut).replace(/\\/g, '/')
+                });
             }
             // Contrôle strict : vérifier la présence d'un vrai flux Vidéo (interdit les fichiers audio-seuls) + ré-encodage fluide H.264 sans B-frames (CapCut-grade scrub/playback)
             try {
@@ -587,6 +709,7 @@ Exemples :
 }
 
 module.exports = {
+    getYtDlpAvailability,
     getVideoInfo,
     getVideoData,
     getVideoTranscript,

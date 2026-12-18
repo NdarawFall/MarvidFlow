@@ -8,7 +8,7 @@
   "google_api_key": "",
   "cloudflare_account_id": "",
   "cloudflare_api_token": "",
-  "cloudflare_model": "@cf/meta/llama-3.1-8b-instruct",
+  "cloudflare_model": "@cf/zai-org/glm-4.7-flash",
   "agentrouter_api_key": "",
   "agentrouter_model": "deepseek-v4.1-flash",
   "tavily_api_key": "",

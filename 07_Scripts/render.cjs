@@ -67,17 +67,18 @@ function getFfmpegPath() {
 
 const CHROME_PATH = getChromePath();
 const FFMPEG_PATH = getFfmpegPath();
+const ROOT_DIR = process.env.VIBE_USER_DATA || path.resolve(__dirname, '..');
 
 // Fichier cible passé en paramètre ou par défaut
 const targetVideoParam = process.argv[2] || 'demo-video.html';
-let HTML_FILE = path.resolve(__dirname, '..', targetVideoParam);
+let HTML_FILE = path.resolve(ROOT_DIR, targetVideoParam);
 if (!fs.existsSync(HTML_FILE)) {
-    HTML_FILE = path.resolve(__dirname, '..', '04_Videos', targetVideoParam);
+    HTML_FILE = path.resolve(ROOT_DIR, '04_Videos', targetVideoParam);
 }
 if (!fs.existsSync(HTML_FILE)) {
-    HTML_FILE = path.resolve(__dirname, '..', '03_Chaines', targetVideoParam);
+    HTML_FILE = path.resolve(ROOT_DIR, '03_Chaines', targetVideoParam);
 }
-const OUTPUT_DIR = path.resolve(__dirname, '..', '08_Rendus');
+const OUTPUT_DIR = path.resolve(ROOT_DIR, '08_Rendus');
 
 if (!fs.existsSync(OUTPUT_DIR)) {
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });

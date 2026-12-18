@@ -23,12 +23,23 @@ function normalizeText(str) {
         .trim();
 }
 
-function resolveAudioRequirements(audioSetup, prompt = '') {
+function userRequestsThreeD(...userInputs) {
+    const text = normalizeText(userInputs.filter(Boolean).join(' '));
+    const terms = /\b(?:3d|three\s*\.?\s*js|glb|gltf|tridimensionnel(?:le)?s?|trois dimensions)\b/i;
+    return text.split(/[.!?;,\n]+/).some(clause => {
+        if (!terms.test(clause)) return false;
+        if (/\b(?:sans|pas|aucun(?:e)?|evite(?:r)?|interdit|non|without|no|not|avoid|dont)\b/i.test(clause)) return false;
+        return true;
+    });
+}
+
+function resolveAudioRequirements(audioSetup, prompt = '', voiceSource = '') {
     const normalizedPrompt = normalizeText(prompt);
     const normalizedSetup = ['none', 'voice_only', 'music_only', 'full_mix'].includes(audioSetup)
         ? audioSetup
         : 'none';
-    const explicitlyNoVoice = /\b(?:sans|pas de|aucune?|without|no)\s+(?:voix(?:\s+off)?|voice(?:\s*over)?|narration)\b/.test(normalizedPrompt);
+    const explicitlyNoVoice = String(voiceSource || '').toLowerCase() === 'none'
+        || /\b(?:sans|pas de|aucune?|without|no)\s+(?:voix(?:\s+off)?|voice(?:\s*over)?|narration)\b/.test(normalizedPrompt);
     const mentionsSfx = /\b(?:sfx|sound effects?|effets? sonores?|bruitages?)\b/.test(normalizedPrompt);
     const asksOnlyForSfx = /\b(?:juste|seulement|uniquement|only)\b.{0,32}\b(?:sfx|sound effects?|effets? sonores?|bruitages?)\b/.test(normalizedPrompt);
     const configuredVoice = normalizedSetup === 'voice_only' || normalizedSetup === 'full_mix';
@@ -129,7 +140,7 @@ function loadCondensedRulesAndSkills(prompt = '', customScript = '', payload = {
 
     const mySkillsDir = path.join(ROOT_DIR, '.agents', 'skills', 'My_Skills');
     const coreMySkills = ['Camera', 'design_composition', 'gsap_templates', 'text_animation', 'montage_storytelling'];
-    if (/3d|three|isometric|objet|voiture|chambre|stade|ballon 3d|webgl|glb/i.test(text)) {
+    if (userRequestsThreeD(prompt, customScript, payload.style, payload.template)) {
         coreMySkills.push('threejs_3d');
     }
     if (/curseur|souris|clic|click|drag|interface|ui|saas|app|dashboard|site|web/i.test(text)) {
@@ -231,20 +242,64 @@ function readSkillBundle(skillName) {
     return documents.join('\n\n');
 }
 
-function loadRequestedSkillDirectives(skillNames = []) {
+function compactSkillMarkdown(source, maxChars = 2200) {
+    let text = String(source || '')
+        // Retirer le frontmatter YAML
+        .replace(/^---[\s\S]*?---\s*/m, '')
+        // Réduire les blocs de code longs pour ne garder que l'essentiel
+        .replace(/```[\s\S]*?```/g, block => block.length > 420 ? `${block.slice(0, 320)}\n... [extrait condensé]\n\`\`\`` : block)
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    if (text.length <= maxChars) return text;
+    const cut = text.lastIndexOf('\n', maxChars);
+    return `${text.slice(0, cut > 400 ? cut : maxChars).trim()}\n... [skill condensé pour respecter le budget de contexte]`;
+}
+
+function loadRequestedSkillDirectives(skillNames = [], options = {}) {
+    const compact = options.compact !== false;
+    const maxPerSkill = Number(options.maxPerSkill) || 2200;
+    const maxTotalChars = Number(options.maxTotalChars) || 10000;
     const names = [...new Set((Array.isArray(skillNames) ? skillNames : [])
         .map(item => typeof item === 'string' ? item : item?.name || item?.skill)
         .filter(name => typeof name === 'string' && name.trim())
         .map(name => name.trim()))];
-    const allowedNames = new Set(loadProjectSkillCatalog().map(skill => skill.name));
+    const catalog = loadProjectSkillCatalog();
+    const byLower = new Map(catalog.map(skill => [skill.name.toLowerCase(), skill.name]));
     const sections = [];
-    for (const name of names) {
-        if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error(`Nom de skill invalide dans le storyboard : ${name}`);
-        if (!allowedNames.has(name)) throw new Error(`Le skill ${name} n’est pas déclaré dans le catalogue de skills du projet.`);
-        const raw = readSkillBundle(name);
-        sections.push(`=== SKILL ROUTÉ ET À APPLIQUER : ${name} ===\n${raw}`);
+    const resolvedNames = [];
+    let totalChars = 0;
+    for (const rawName of names) {
+        if (!/^[a-zA-Z0-9_-]+$/.test(rawName)) {
+            console.warn(`[Skills] Nom de skill invalide ignoré : ${rawName}`);
+            continue;
+        }
+        const canonical = byLower.get(rawName.toLowerCase());
+        if (!canonical) {
+            console.warn(`[Skills] Skill absent du catalogue ignoré : ${rawName}`);
+            continue;
+        }
+        if (resolvedNames.includes(canonical)) continue;
+        resolvedNames.push(canonical);
+        let content = '';
+        if (compact) {
+            const entryFile = resolveProjectSkillFile(canonical);
+            if (!entryFile) continue;
+            content = compactSkillMarkdown(fs.readFileSync(entryFile, 'utf8'), maxPerSkill);
+        } else {
+            content = readSkillBundle(canonical);
+        }
+        const section = `=== SKILL ROUTÉ : ${canonical} ===\n${content}`;
+        if (compact && totalChars + section.length > maxTotalChars && sections.length > 0) {
+            const remaining = maxTotalChars - totalChars;
+            if (remaining > 500) {
+                sections.push(`${section.slice(0, remaining).trim()}\n... [budget global atteint]`);
+            }
+            break;
+        }
+        totalChars += section.length;
+        sections.push(section);
     }
-    return { names, text: sections.join('\n\n') };
+    return { names: resolvedNames, text: sections.join('\n\n') };
 }
 
 /**
@@ -528,20 +583,18 @@ async function performWebResearch(prompt = '', customScript = '', config = null)
         } catch (err) { providerStatus.push({ provider: 'Tavily', status: 'error', message: String(err.message || err).replaceAll(cfg.tavily_api_key || process.env.TAVILY_API_KEY, '[clé masquée]').slice(0, 300) }); }
     } else providerStatus.push({ provider: 'Tavily', status: 'skipped', message: 'Aucune clé Tavily configurée.' });
 
-    if (googleKey) {
+    if (googleKey && facts.length === 0) {
         try {
-            let res;
-            let firstError;
-            try { res = await geminiGoogleSearch(searchTopic, googleKey, cfg.gemini_model || 'gemini-3.5-flash-lite'); }
-            catch (err) {
-                firstError = err;
-                res = await geminiGoogleSearch(searchTopic, googleKey, 'gemini-flash-latest');
-            }
+            const res = await geminiGoogleSearch(searchTopic, googleKey, cfg.gemini_model || 'gemini-3.5-flash-lite');
             facts.push(`[Recherche Google Live]\n${res.text.slice(0, 1400)}`);
             if (Array.isArray(res.sources)) sources.push(...res.sources);
-            providerStatus.push({ provider: 'Gemini Google Search', status: 'success', message: `${res.sources.length} source(s) citées.${firstError ? ' Repli Gemini Flash latest utilisé après échec du modèle configuré.' : ''}` });
+            providerStatus.push({ provider: 'Gemini Google Search', status: 'success', message: `${res.sources.length} source(s) citées.` });
         } catch (err) { providerStatus.push({ provider: 'Gemini Google Search', status: 'error', message: String(err.message || err).replaceAll(googleKey, '[clé masquée]').slice(0, 300) }); }
-    } else providerStatus.push({ provider: 'Gemini Google Search', status: 'skipped', message: 'Aucune clé Google configurée.' });
+    } else if (facts.length > 0) {
+        providerStatus.push({ provider: 'Gemini Google Search', status: 'skipped', message: 'Ignoré : Tavily a déjà fourni des sources (quota Gemini préservé).' });
+    } else {
+        providerStatus.push({ provider: 'Gemini Google Search', status: 'skipped', message: 'Aucune clé Google configurée.' });
+    }
 
     // B. TheSportsDB Public API (si football / match / classico détecté)
     if (/\b(clasico|classico|real madrid|barca|barcelona|psg|ligue des champions|champions league|football|match|premier league|liga|serie a|bundesliga)\b/i.test(norm)) {
@@ -579,6 +632,7 @@ async function performWebResearch(prompt = '', customScript = '', config = null)
 
 module.exports = {
     normalizeText,
+    userRequestsThreeD,
     resolveAudioRequirements,
     loadCondensedRulesAndSkills,
     loadProjectSkillCatalog,

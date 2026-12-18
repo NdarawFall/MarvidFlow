@@ -325,8 +325,8 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 btn.disabled = false;
                 if (hint) {
                     hint.textContent = hasCustomScript
-                        ? 'Prompt et script manuel détectés ! Prêt pour la génération du storyboard.'
-                        : 'Prompt prêt ! Kombo va préparer le storyboard et les ressources nécessaires.';
+                        ? 'Prompt et script manuel détectés ! Prêt pour lancer la création.'
+                        : 'Prompt prêt ! Le directeur IA préparera le plan dans le processus de création.';
                     hint.style.color = '#ffffff';
                 }
                 if (dot) dot.style.background = '#10b981';
@@ -2096,22 +2096,11 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const customScript = isScriptActive && scriptEl ? scriptEl.value.trim() : '';
             const hasCustomScript = isScriptActive && customScript.length > 0;
 
-            // Mise à jour des boutons : Réflexion active de l'IA sur le scénario et la DA
+            // Le cadrage narratif est effectué dans le pipeline, après ouverture du processus.
             btn.disabled = true;
             btn.setAttribute('aria-busy', 'true');
-            btn.setAttribute('aria-label', 'Préparation du storyboard en cours');
+            btn.setAttribute('aria-label', 'Ouverture du processus de création');
             btn.innerHTML = `<span class="btn-generate-spinner" role="status" aria-label="Chargement"><i></i><i></i><i></i></span>`;
-
-            const btnRoadmap = document.getElementById('btnRoadmapTrigger');
-            const btnRoadmapText = document.getElementById('btnRoadmapText');
-            const btnRoadmapBadge = document.getElementById('btnRoadmapBadge');
-
-            if (btnRoadmap) {
-                btnRoadmap.disabled = true;
-                btnRoadmap.style.cursor = 'wait';
-                if (btnRoadmapText) btnRoadmapText.textContent = 'Lecture du brief, du catalogue de scripts et génération du storyboard…';
-                if (btnRoadmapBadge) btnRoadmapBadge.style.display = 'none';
-            }
 
             const useTemplate = (currentSelectedStyle !== 'none');
             const channelId = currentChannelId;
@@ -2156,6 +2145,9 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const musicFile = assetsState.Musiques.length > 0 ? assetsState.Musiques[0].name : '';
 
             const preferredAi = 'kombo';
+            localStorage.setItem('marvidflow_video_ai_mode', 'kombo');
+            const externalStoryboard = document.getElementById('externalStoryboardInput')?.value?.trim() || '';
+            const externalChainBrandMd = document.getElementById('externalChainBrandMdInput')?.value?.trim() || '';
 
             let voiceEngine = 'edge';
             let voiceId = 'fr-FR-HenriNeural';
@@ -2208,66 +2200,18 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 style: currentSelectedStyle,
                 voiceover: voiceFile,
                 music: musicFile,
+                ...(externalStoryboard.length >= 50 ? { roadmapContent: externalStoryboard } : {}),
+                ...(externalChainBrandMd ? { channelBrandMarkdown: externalChainBrandMd } : {}),
                 timestamp: Date.now()
             };
 
-            // Mémoriser le payload en cours dans une variable globale de session
+            // Transmettre tous les réglages au processus ; le plan sera généré et
+            // checkpointé par le directeur IA après le démarrage du job.
             window._currentPendingVideoPayload = payload;
-
-            // Appel API pour générer la feuille de route dans le fichier unique 09_Pages/feuille_de_route.md
-            try {
-                const response = await fetch('/api/generate-roadmap', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                const respText = await response.text();
-                let result = null;
-                try {
-                    result = JSON.parse(respText);
-                } catch (e) {
-                    throw new Error(`Le serveur n'a pas renvoyé de JSON valide (${response.status}) : ${respText.slice(0, 100)}`);
-                }
-
-                if (!result.success) {
-                    throw new Error(result.error || 'Erreur lors de la génération de la feuille de route.');
-                }
-
-                payload.researchBrief = result.researchBrief || null;
-                payload.loadedSkills = result.skillsLoaded || [];
-                payload.storyboardEngine = result.engineUsed || '';
-
-                // Activer le bouton large « Valider le storyboard » (aurora animée via CSS)
-                if (btnRoadmap) {
-                    btnRoadmap.disabled = false;
-                    btnRoadmap.style.cursor = 'pointer';
-                    if (btnRoadmapText) btnRoadmapText.textContent = 'Valider le storyboard';
-                    if (btnRoadmapBadge) {
-                        btnRoadmapBadge.style.display = 'inline-block';
-                        btnRoadmapBadge.textContent = 'Prête';
-                    }
-                }
-
-                // Réinitialiser le bouton Créer
-                btn.disabled = false;
-                btn.removeAttribute('aria-busy');
-                btn.removeAttribute('aria-label');
-                btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Créer la vidéo</span>`;
-
-                // Le storyboard reste fermé jusqu'au clic explicite sur le bouton dédié.
-
-            } catch (err) {
-                console.error('[Roadmap Error]:', err);
-                showAppNotice(`Impossible de générer la feuille de route :\n${err.message}`, 'Génération Interrompue', 'error');
-                btn.disabled = false;
-                btn.removeAttribute('aria-busy');
-                btn.removeAttribute('aria-label');
-                btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Créer la vidéo</span>`;
-                if (btnRoadmap) {
-                    btnRoadmap.disabled = true;
-                    if (btnRoadmapText) btnRoadmapText.textContent = "Valider le storyboard (Erreur lors de la génération)";
-                }
-            }
+            localStorage.setItem('vibeeditor_pending_creation', JSON.stringify(payload));
+            localStorage.removeItem('vibeeditor_storyboard_payload');
+            sessionStorage.removeItem('vibeeditor_storyboard_content');
+            window.location.assign(new URL('video_processus.html', window.location.href).href);
         }
 
         // =========================================================================
@@ -2315,6 +2259,42 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             if (overlay) overlay.style.display = 'none';
         }
 
+        window.toggleExternalPrepBlock = function(checked) {
+            const wrapper = document.getElementById('externalPrepCollapsibleWrapper');
+            if (wrapper) wrapper.style.display = checked ? 'block' : 'none';
+        };
+
+        window.importChainBrandMdFile = function(input) {
+            const file = input?.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const target = document.getElementById('externalChainBrandMdInput');
+                if (target) target.value = String(reader.result || '');
+                showAppNotice(`Fiche chaîne "${file.name}" importée.`, 'Import réussi', 'success');
+            };
+            reader.readAsText(file, 'utf-8');
+        };
+
+        window.copyExternalStoryboardPrompt = async function() {
+            const subject = document.getElementById('videoPrompt')?.value?.trim() || '[Décris ton sujet ici]';
+            const format = currentSelectedFormat || '16:9';
+            const brandMd = document.getElementById('externalChainBrandMdInput')?.value?.trim() || '';
+            const promptText = [
+                'Tu es un réalisateur motion design MarvidFlow. Génère une feuille de route Markdown prête à être collée dans MarvidFlow.',
+                `Sujet : ${subject}`,
+                `Format : ${format}`,
+                brandMd ? `Fiche Chaîne (CHAIN_BRAND.md) :\n${brandMd}` : '',
+                'Inclus : 1) Titre & Concept, 2) Direction visuelle (couleurs hex, fond CSS), 3) Liste des scènes/moments avec [start -> end], texte voix off, titre écran (max 6 mots), traitement visuel, mouvement caméra, transition, et 4) Liste exacte des assets nécessaires par scène.'
+            ].filter(Boolean).join('\n\n');
+            try {
+                await navigator.clipboard.writeText(promptText);
+                showAppNotice('Prompt Storyboard copié ! Colle-le dans Claude, ChatGPT ou Grok, puis colle le résultat ici.', 'Prompt copié', 'success');
+            } catch (_) {
+                showAppNotice('Impossible d’accéder au presse-papiers automatiquement.', 'Copie manuelle', 'warning');
+            }
+        };
+
         function handleAppNoticeOverlayClick(e) {
             if (e.target && e.target.id === 'appNoticeModalOverlay') {
                 closeAppNotice();
@@ -2327,7 +2307,8 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         };
 
         // =========================================================================
-        // Navigation vers la page complète de feuille de route.
+        // Ancien point d’entrée conservé pour les pages historiques, sans étape
+        // storyboard dans le parcours normal de création.
         // =========================================================================
 
         function openRoadmapPage(preloadContent) {
@@ -2347,7 +2328,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
          */
         // Liaison globale impérative pour les handlers HTML et écouteurs directs
         window.openRoadmapPage = openRoadmapPage;
-        // Écouteur direct sur le bouton large de déclenchement
+        // L'ancien bouton de feuille de route n'est plus affiché dans le formulaire.
         const btnRoadmapEl = document.getElementById('btnRoadmapTrigger');
         if (btnRoadmapEl) {
             btnRoadmapEl.addEventListener('click', (e) => {

@@ -243,6 +243,8 @@
             background: rgba(239, 68, 68, 0.12);
         }
 
+        .network-status-pill.is-checking { color: #a1a1aa; background: transparent; }
+
         .btn-topbar-update:hover {
             background: rgba(255, 255, 255, 0.12) !important;
             border-color: rgba(255, 255, 255, 0.3) !important;
@@ -2132,6 +2134,10 @@
 
         .help-contact-button {
             flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
             padding: 9px 14px;
             border: 1px solid rgba(255, 255, 255, 0.22);
             border-radius: 7px;
@@ -2142,6 +2148,8 @@
             font-weight: 700;
             cursor: pointer;
         }
+
+        .help-contact-button svg { width: 16px; height: 16px; flex: 0 0 auto; }
 
         .help-contact-button:hover { background: #fff; }
 
@@ -8538,6 +8546,70 @@
         .renders-search { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; background: rgba(255,255,255,.035); color: #a1a1aa; }
         .renders-search input { width: 100%; border: 0; outline: 0; background: transparent; color: #f4f4f5; font: inherit; font-size: 13px; }
         .renders-search input::placeholder { color: #71717a; }
+        .tools-page { padding-top: 14px; }
+        .tools-catalog { display: flex; align-items: stretch; gap: 0; padding: 14px 0 0; border-bottom: 1px solid rgba(255,255,255,.12); }
+        .tool-catalog-card { display: inline-flex; align-items: center; min-height: 42px; padding: 0 15px; margin-bottom: -1px; color: #a1a1aa; background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; cursor: pointer; transition: color .16s ease, border-color .16s ease; }
+        .tool-catalog-card:hover { color: #fff; }
+        .tool-catalog-card.active { color: #fff; border-bottom-color: #e53945; background: transparent; }
+        .tool-catalog-title { font-size: 13px; font-weight: 650; color: inherit; }
+        .tool-workspace { display: none; padding-top: 20px; }
+        .tool-workspace.active { display: block; }
+        .tool-workspace-header, .youtube-downloads-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+        .tool-workspace-header h2, .youtube-downloads-heading h3 { margin: 0 0 4px; color: #f4f4f5; font-size: 17px; font-weight: 650; }
+        .tool-workspace-header p { margin: 0; color: #a1a1aa; font-size: 12px; }
+        .tool-status { display: inline-flex; align-items: center; max-width: 320px; padding: 4px 0; border: 0; border-radius: 0; color: #a1a1aa; background: transparent; font-size: 11px; }
+        .tool-status.is-unavailable { color: #f1a0a5; }
+        .youtube-tool-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); gap: 20px; align-items: start; }
+        .youtube-tool-controls, .youtube-preview-column { min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+        .tool-field-label { display: block; margin-bottom: 7px; color: #e4e4e7; font-size: 12px; font-weight: 600; }
+        .youtube-url-row { display: flex; gap: 8px; }
+        .youtube-url-row input { flex: 1; min-width: 0; padding: 10px 11px; border: 1px solid #444; border-radius: 6px; color: #fff; background: #050505; font: inherit; font-size: 12px; outline: none; }
+        .youtube-url-row input:focus, .youtube-time-range input:focus { border-color: #aaa; }
+        .youtube-url-row .renders-refresh { flex: 0 0 auto; }
+        .tool-inline-message { min-height: 17px; margin: 7px 0 17px; color: #a1a1aa; font-size: 11px; line-height: 1.45; }
+        .tool-inline-message.is-error { color: #ef9a9f; }
+        .youtube-download-mode { display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 0; padding: 0; border: 0; }
+        .youtube-download-mode legend { width: 100%; margin-bottom: 8px; color: #e4e4e7; font-size: 12px; font-weight: 600; }
+        .youtube-download-mode label { display: inline-flex; align-items: center; gap: 7px; color: #c4c4c8; font-size: 12px; cursor: pointer; }
+        .youtube-download-mode input { accent-color: #e53945; }
+        .youtube-download-controls-row { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 15px; }
+        .youtube-time-range { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin: 0; }
+        .youtube-time-range[hidden] { display: none; }
+        .youtube-time-range label { display: grid; gap: 5px; color: #a1a1aa; font-size: 10px; }
+        .youtube-time-range input { width: 132px; max-width: 100%; padding: 8px 9px; border: 1px solid #444; border-radius: 6px; color: #fff; background: #050505; font: 12px 'JetBrains Mono', monospace; outline: none; }
+        .youtube-time-range span { padding-bottom: 8px; color: #929299; font-size: 10px; }
+        .youtube-download-icon-button:disabled { opacity: .42; cursor: not-allowed; box-shadow: none; }
+        .youtube-download-icon-button { width: 36px; height: 36px; justify-content: center; padding: 0; }
+        .youtube-download-icon-button svg { width: 17px; height: 17px; }
+        .youtube-download-progress { margin-top: 12px; padding-top: 12px; border-top: 1px solid #292929; }
+        .youtube-download-progress[hidden] { display: none; }
+        .youtube-folder-actions { display: flex; justify-content: flex-end; margin-top: 9px; }
+        .youtube-progress-heading { display: flex; justify-content: space-between; gap: 10px; color: #d4d4d8; font-size: 11px; }
+        .youtube-progress-heading strong { color: #fff; font: 11px 'JetBrains Mono', monospace; }
+        .youtube-progress-track { height: 5px; margin: 9px 0 10px; overflow: hidden; border-radius: 5px; background: #252525; }
+        .youtube-progress-track i { display: block; width: 0; height: 100%; background: #e53945; transition: width .3s ease; }
+        .youtube-download-error-box { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px; width: 100%; max-width: 100%; min-width: 0; margin-top: 10px; padding: 9px 10px; overflow: hidden; border: 1px solid rgba(229,57,69,.36); border-radius: 7px; background: rgba(229,57,69,.07); }
+        .youtube-download-error-box[hidden] { display: none; }
+        .youtube-download-error { min-width: 0; max-height: 76px; margin: 0; overflow: auto; overflow-wrap: anywhere; word-break: break-word; white-space: pre-wrap; color: #f0a4a8; font: 10px/1.5 'JetBrains Mono', monospace; }
+        .youtube-copy-error { flex: 0 0 auto; min-height: 28px; padding: 5px 8px; border: 1px solid rgba(255,255,255,.16); border-radius: 5px; color: #e4e4e7; background: rgba(255,255,255,.05); font: inherit; font-size: 10px; cursor: pointer; }
+        .youtube-copy-error:hover { border-color: rgba(255,255,255,.34); background: rgba(255,255,255,.1); }
+        @media (max-width: 520px) { .youtube-download-error-box { grid-template-columns: minmax(0,1fr); } .youtube-copy-error { justify-self: end; } }
+        .youtube-preview-frame { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16/9; overflow: hidden; border: 1px solid #3a3a3a; border-radius: 7px; color: #85858c; background: #000; font-size: 11px; }
+        .youtube-preview-frame img { width: 100%; height: 100%; object-fit: contain; }
+        .youtube-preview-frame img[hidden], .youtube-preview-duration[hidden] { display: none; }
+        .youtube-preview-duration { position: absolute; right: 8px; bottom: 8px; padding: 3px 6px; border: 1px solid #555; border-radius: 4px; color: #fff; background: rgba(0,0,0,.85); font: 10px 'JetBrains Mono', monospace; }
+        .youtube-preview-meta { min-height: 56px; padding: 12px 0 8px; }
+        .youtube-preview-meta h3 { margin: 0 0 4px; color: #eee; font-size: 12px; font-weight: 600; line-height: 1.4; }
+        .youtube-preview-meta p { margin: 0; color: #929299; font-size: 10px; }
+        .tool-secondary-action { padding: 8px 10px; border: 1px solid #393939; border-radius: 6px; color: #888; background: #111; font: inherit; font-size: 10px; cursor: not-allowed; }
+        .youtube-edit-toolbar { display: flex; align-items: center; margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1); }
+        .youtube-downloads-section { margin-top: 24px; padding-top: 17px; border-top: 1px solid rgba(255,255,255,.1); }
+        .youtube-downloads-heading { margin-bottom: 9px; }
+        .youtube-downloads-heading h3 { font-size: 13px; }
+        .youtube-downloads-list { display: grid; gap: 7px; }
+        .youtube-download-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 7px; color: #d4d4d8; background: #090909; font-size: 11px; }
+        .youtube-download-item a { flex: 0 0 auto; color: #fff; text-underline-offset: 3px; }
+        .youtube-download-empty { padding: 13px 0; color: #929299; font-size: 11px; }
         .renders-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; }
         .videos-page-tabs { display: flex; align-items: center; gap: 6px; padding: 16px 0 0; border-bottom: 1px solid rgba(255,255,255,.12); }
         .videos-page-tab { display: inline-flex; align-items: center; gap: 8px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 11px 13px; color: #a1a1aa; background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
@@ -8569,7 +8641,8 @@
         .render-reveal svg { width: 17px; height: 17px; }
         .renders-state { grid-column: 1 / -1; padding: 48px 20px; border: 1px dashed rgba(255,255,255,.12); border-radius: 12px; color: #a1a1aa; text-align: center; font-size: 13px; }
         .renders-error { color: #fca5a5; }
-        @media (max-width: 640px) { .renders-page { padding: 24px 18px 36px; } .renders-header { gap: 12px; flex-wrap: wrap; } .renders-brand-icon { width: 44px; height: 44px; } .renders-heading h1 { font-size: 23px; } .renders-refresh { margin-left: auto; } .renders-toolbar { align-items: stretch; flex-direction: column; } .video-progress-item { align-items: flex-start; flex-direction: column; gap: 9px; } }
+        @media (max-width: 760px) { .youtube-tool-layout { grid-template-columns: 1fr; } }
+        @media (max-width: 640px) { .renders-page { padding: 24px 18px 36px; } .renders-header { gap: 12px; flex-wrap: wrap; } .renders-brand-icon { width: 44px; height: 44px; } .renders-heading h1 { font-size: 23px; } .renders-refresh { margin-left: auto; } .renders-toolbar { align-items: stretch; flex-direction: column; } .video-progress-item { align-items: flex-start; flex-direction: column; gap: 9px; } .tool-workspace-header { align-items: flex-start; flex-direction: column; } .youtube-url-row { flex-wrap: wrap; } .youtube-url-row input { flex-basis: 100%; } }
 
         /* Storyboard rendered as an in-place view inside the existing app shell */
         .storyboard-page-head { margin-bottom: 22px; padding-bottom: 18px; border-bottom: 1px solid rgba(255,255,255,.08); }
@@ -8654,7 +8727,7 @@
         /* Storyboard : réglages en bandeau, récit linéaire, ressources séparées. */
         #viewStoryboard .storyboard-page-head { margin-bottom:16px; padding-bottom:14px; }
         #viewStoryboard .storyboard-topbar { justify-content:flex-start; }
-        #viewStoryboard .storyboard-title-row { margin-top:12px; }
+        #viewStoryboard .storyboard-title-row { justify-content:flex-end; margin-top:12px; }
         #viewStoryboard .storyboard-title-row p:empty { display:none; }
         #viewStoryboard .storyboard-meta-grid { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:0; margin:0 0 22px; padding:7px 0; border-top:1px solid rgba(255,255,255,.1); border-bottom:1px solid rgba(255,255,255,.1); }
         #viewStoryboard .storyboard-setting-item { min-width:0; padding:7px 12px; }

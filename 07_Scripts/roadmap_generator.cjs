@@ -19,7 +19,8 @@ const {
     loadRequestedSkillDirectives,
     scanRelevantLocalAssets,
     performWebResearch,
-    resolveAudioRequirements
+    resolveAudioRequirements,
+    userRequestsThreeD
 } = require('./video_context.cjs');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -697,14 +698,19 @@ function parseRoadmapMarkdown(md) {
  * Génère la feuille de route complète via l'IA choisie + Skills + Règles + Assets locaux + Recherche Web
  */
 async function generateRoadmap(payload) {
+    const preferredAi = payload.preferredAi || 'kombo';
+    const providerAffinity = payload.providerAffinity || null;
+    const onProviderFailure = typeof payload.onProviderFailure === 'function' ? payload.onProviderFailure : null;
+    const onProviderSuccess = typeof payload.onProviderSuccess === 'function' ? payload.onProviderSuccess : null;
     const promptText = (payload.prompt || 'Vidéo de présentation').trim();
     const styleText = payload.style || payload.template || 'none';
     const formatText = payload.format || '16:9';
     const scriptText = (payload.customScript || payload.script || '').trim();
-    const explicitThreeD = /\b3d\b|three\s*\.?js|modelisation\s*3d/i.test(`${promptText} ${scriptText}`);
+    const explicitThreeD = userRequestsThreeD(promptText, scriptText, styleText);
     const hasCustomScript = Boolean(payload.hasCustomScript || scriptText.length > 0);
     const audioSetup = payload.audioSetup || 'none';
-    const audioRequirements = resolveAudioRequirements(audioSetup, promptText);
+    const montageMode = payload.montageMode === 'simple' ? 'simple' : 'dynamic';
+    const audioRequirements = resolveAudioRequirements(audioSetup, promptText, payload.voiceSource);
     const { hasVoice, hasMusic, hasSfx } = audioRequirements;
     const showSubtitles = Boolean(payload.subtitles) && hasVoice;
 
@@ -729,37 +735,79 @@ async function generateRoadmap(payload) {
     const skillCatalog = loadProjectSkillCatalog();
     const scriptCatalog = loadProjectScriptCatalog();
     const localAssets = scanRelevantLocalAssets(promptText, scriptText, payload, '../01_Assets');
-    const researchBrief = await performWebResearch(promptText, scriptText);
+    const researchBrief = payload.researchBrief?.performed
+        ? payload.researchBrief
+        : await performWebResearch(promptText, scriptText);
 
     // Première passe peu coûteuse : ne transmettre que les descriptions pour
     // sélectionner les skills et scripts pertinents. Aucun contenu complet ici.
-    const routingSystemPrompt = `Tu es le routeur de compétences de MarvidFlow. À partir du brief et des descriptions ci-dessous, sélectionne uniquement les skills et utilitaires réellement utiles à CETTE vidéo. N'invente aucun nom. Ne rédige ni storyboard ni explication. Réponds en JSON strict : {"skills":[{"name":"nom exact","reason":"pourquoi nécessaire"}],"scripts":[{"file":"nom exact","reason":"pourquoi nécessaire"}]}. Un skill est une consigne de réalisation à appliquer ; un script est un utilitaire du projet à mobiliser par le pipeline s'il possède un raccord d'exécution compatible. Une description sert uniquement au choix, pas à remplacer le contenu complet du skill qui sera chargé ensuite.\n\nRÈGLES GÉNÉRALES :\n${skillsCtx.text}\n\nCATALOGUE SKILLS (descriptions courtes) :\n${skillCatalog.map(skill => `- ${skill.name}: ${skill.description}`).join('\n')}\n\nCATALOGUE SCRIPTS (descriptions courtes) :\n${scriptCatalog.map(script => `- ${script.file}: ${script.description}`).join('\n')}`;
+     const routingSystemPrompt = `Tu es le routeur de compétences de MarvidFlow. À partir du brief et des descriptions ci-dessous, sélectionne uniquement les skills et utilitaires réellement utiles à CETTE vidéo. N'invente aucun nom. Ne rédige ni storyboard ni explication. Réponds en JSON strict : {"skills":[{"name":"nom exact","reason":"pourquoi nécessaire"}],"scripts":[{"file":"nom exact","reason":"pourquoi nécessaire"}]}. Un skill est une consigne de réalisation à appliquer ; un script est un utilitaire du projet à mobiliser par le pipeline s'il possède un raccord d'exécution compatible. Une description sert uniquement au choix, pas à remplacer le contenu complet du skill qui sera chargé ensuite.\n\nRÈGLE 3D : ${explicitThreeD ? 'Le brief/script demande explicitement la 3D : route les compétences et outils 3D réellement nécessaires.' : 'La 3D n’est PAS demandée. Ne route aucun skill ou script Three.js, GLB, GLTF ou 3D. Le motion design et les sujets sportifs ne sont pas des demandes de 3D.'}\n\nRÈGLES GÉNÉRALES :\n${skillsCtx.text}\n\nCATALOGUE SKILLS (descriptions courtes) :\n${skillCatalog.map(skill => `- ${skill.name}: ${skill.description}`).join('\n')}\n\nCATALOGUE SCRIPTS (descriptions courtes) :\n${scriptCatalog.map(script => `- ${script.file}: ${script.description}`).join('\n')}`;
     const routeResult = await callAiKomboWithMeta(
         routingSystemPrompt,
         `Brief vidéo : ${promptText}\nScript fourni : ${scriptText || '(aucun)'}\nFormat : ${formatText}\nStyle : ${styleText}\nAudio : ${audioSetup}. Sélectionne les skills et scripts pertinents.`,
         0.1,
-        'kombo'
+        preferredAi,
+        onProviderFailure,
+        providerAffinity,
+        onProviderSuccess
     );
     const route = routeResult.data;
     if (!route || !Array.isArray(route.skills) || !Array.isArray(route.scripts)) {
-        throw new Error('Le routage des skills et scripts a échoué : la réponse IA est invalide. La création est arrêtée avant le storyboard.');
+        throw new Error('Le routage des skills et scripts a échoué : la réponse IA est invalide. La création est arrêtée avant la conception du plan.');
     }
-    const routedSkillNames = route.skills.map(item => typeof item === 'string' ? item : item?.name).filter(Boolean);
+    if (!explicitThreeD) {
+        const threeDItem = value => /three\s*\.?\s*js|\b3d\b|\bglb\b|\bgltf\b|image2threejs|fetch_3d_model/i.test(
+            typeof value === 'string' ? value : `${value?.name || ''} ${value?.file || ''}`
+        );
+        route.skills = route.skills.filter(item => !threeDItem(item));
+        route.scripts = route.scripts.filter(item => !threeDItem(item));
+    }
+    const skillCatalogByLower = new Map(skillCatalog.map(item => [item.name.toLowerCase(), item]));
+    const resolvedSkillEntries = [];
+    for (const item of route.skills) {
+        const rawName = typeof item === 'string' ? item : item?.name;
+        const cleanName = String(rawName || '').trim();
+        if (!cleanName) continue;
+        const matched = skillCatalogByLower.get(cleanName.toLowerCase());
+        if (!matched) {
+            console.warn(`[Skill routing] Skill inconnu ignoré : ${cleanName}`);
+            continue;
+        }
+        resolvedSkillEntries.push({
+            name: matched.name,
+            reason: typeof item === 'object' ? String(item.reason || '') : ''
+        });
+    }
     // La composition et les marges sûres sont un garde-fou universel du studio.
-    const skillNames = [...new Set(['design_composition', ...routedSkillNames])];
-    const skillCatalogByName = new Map(skillCatalog.map(item => [item.name, item]));
-    const invalidSkillName = skillNames.find(name => !skillCatalogByName.has(name));
-    if (invalidSkillName) throw new Error(`Le routeur a demandé un skill absent du catalogue : ${invalidSkillName}.`);
-    const selectedSkills = route.skills.map(item => typeof item === 'string' ? { name: item, reason: '' } : item);
-    if (!selectedSkills.some(skill => skill.name === 'design_composition')) {
-        selectedSkills.push({ name: 'design_composition', reason: 'Garde-fou permanent : composition, lisibilité et marges sûres du format.' });
+    if (!resolvedSkillEntries.some(skill => skill.name === 'design_composition') && skillCatalogByLower.has('design_composition')) {
+        resolvedSkillEntries.unshift({
+            name: 'design_composition',
+            reason: 'Garde-fou permanent : composition, lisibilité et marges sûres du format.'
+        });
     }
-    const fullSkillDirectives = loadRequestedSkillDirectives(skillNames);
-    console.log(`[Skill routing] ${routeResult.provider} a retenu ${skillNames.length} skill(s). Contenu intégral chargé (${fullSkillDirectives.text.length} caractères) : ${skillNames.join(', ') || 'aucun'}.`);
+    const skillNames = [...new Set(resolvedSkillEntries.map(s => s.name))];
+    const selectedSkills = resolvedSkillEntries.filter((s, idx, arr) => arr.findIndex(x => x.name === s.name) === idx);
+    const fullSkillDirectives = loadRequestedSkillDirectives(skillNames, { compact: true });
+    console.log(`[Skill routing] ${routeResult.provider} a retenu ${skillNames.length} skill(s). Directives chargées (${fullSkillDirectives.text.length} caractères) : ${skillNames.join(', ') || 'aucun'}.`);
     const allowedScripts = new Map(scriptCatalog.map(item => [item.file, item]));
-    const selectedScripts = route.scripts.map(item => typeof item === 'string' ? { file: item, reason: '' } : item);
-    const invalidScript = selectedScripts.find(item => !allowedScripts.has(item.file));
-    if (invalidScript) throw new Error(`Le routeur a demandé un script absent du catalogue : ${invalidScript.file}.`);
+    const stripScriptExt = val => String(val || '').replace(/\.(cjs|js|py)$/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const selectedScripts = [];
+    for (const item of route.scripts) {
+        const rawFile = typeof item === 'string' ? item : (item?.file || item?.name || item?.id || item?.script || '');
+        const requested = String(rawFile).trim();
+        if (!requested) continue;
+        const baseRequested = path.basename(requested);
+        const exact = allowedScripts.has(baseRequested) ? baseRequested : '';
+        const normalized = stripScriptExt(baseRequested);
+        const alias = exact || scriptCatalog.find(script => normalized && stripScriptExt(script.file) === normalized)?.file;
+        if (!alias || !allowedScripts.has(alias)) {
+            console.warn(`[Skill routing] Script inconnu ignoré : ${requested}`);
+            continue;
+        }
+        if (!selectedScripts.some(s => s.file === alias)) {
+            selectedScripts.push({ file: alias, reason: typeof item === 'object' ? String(item.reason || '') : '' });
+        }
+    }
 
     // 3. Description du fond choisi
     const isUserBgFree = (!payload.backgroundType || payload.backgroundType === 'auto' || payload.backgroundType === 'libre' || payload.backgroundType === 'ai');
@@ -813,8 +861,9 @@ GARDE-FOUS :
 - Décris seulement les moments/parties nécessaires pour visualiser la progression. Pour une voix off, les images doivent illustrer le passage narré correspondant. Sans voix, décide d'abord ce qui doit être montré, puis la mise en scène et les mouvements qui servent le contenu. Les détails de plans peuvent être décidés pendant la production.
 - Mouvements de caméra et transitions sont des outils disponibles, pas une obligation par moment. Garde un cadre stable si le contenu le demande.
 - Chaque sujet, texte, logo et élément important doit rester dans la zone sûre pendant toute animation. Aucun débordement ou chevauchement accidentel. Un débordement décoratif n'est permis que s'il est explicitement intentionnel et non essentiel.
-- 3D explicite : ${explicitThreeD ? 'la vidéo exige de vrais objets Three.js visibles, actions et environnement 3D; ne remplace pas cela par du texte animé ou des cartes.' : 'ne prétends pas faire de la 3D si le brief ne la demande pas.'}
+     - 3D explicite : ${explicitThreeD ? 'la vidéo exige de vrais objets Three.js visibles, actions et environnement 3D; ne remplace pas cela par du texte animé ou des cartes.' : 'réalise en 2D/motion design adapté au sujet. N’introduis ni 3D, Three.js, GLB/GLTF, ni vocabulaire/outils 3D dans le storyboard ou la liste d’assets. Une mention issue d’une suggestion IA ne constitue pas une demande utilisateur.'}
 - Assets locaux = candidats seulement. Retenir uniquement ceux qui correspondent au sujet. Ne pas inventer asset téléchargé, provenance ou logo. L'absence de recherche web ne bloque jamais la création; ne pas inventer de faits précis non vérifiés.
+- STATISTIQUES : n'affiche un chiffre que si une source fiable le confirme pour la compétition et la saison demandées. Ne mélange jamais Liga et compétitions totales, ni saisons différentes. Si les sources fiables se contredisent ou ne donnent pas le chiffre, indique cette limite dans le storyboard et n'invente aucun total.
 - Audio exact : audioSetup="${audioSetup}" (voix=${hasVoice}, musique=${hasMusic}, SFX=${hasSfx}, sous-titres=${showSubtitles}). ${bgRule}
 
 Scripts retenus au routage (utilitaires autorisés) :
@@ -828,8 +877,10 @@ Réponds uniquement en JSON :
 - Durée cible : ${requestedDurationSec} secondes
 - Format : ${formatText}
 - Style / Template : ${styleText}
+- Type de montage demandé : ${montageMode === 'simple' ? 'MONTAGE SIMPLE (Slides épurées avec images, légers mouvements caméra/texte, fond sobre, pas de chorégraphie complexe)' : 'MONTAGE DYNAMIQUE (Motion design complexe, chorégraphies GSAP, transitions travaillées, typographie cinétique)'}
+${payload.voiceTranscript?.segments?.length ? `- Transcription réelle de la voix off (Whisper, avec silences préservés) :\n${payload.voiceTranscript.segments.map(s => `  [${s.start.toFixed(1)}s -> ${s.end.toFixed(1)}s] ${s.text}`).join('\n')}${payload.voiceTranscript.pauses?.length ? `\n- Espaces vides / silences détectés (à respecter pour chapitres, questions ou respirations visuelles) : ${payload.voiceTranscript.pauses.map(p => `[${p.start.toFixed(1)}s -> ${p.end.toFixed(1)}s]`).join(', ')}` : ''}` : ''}
 - Fond configuré : ${userBgDescription}
-- Chaîne & Brand Kit : ${channelKitText}
+- Chaîne & Brand Kit : ${channelKitText}${payload.channelBrandMarkdown ? `\n- Fiche Chaîne (.md) :\n${String(payload.channelBrandMarkdown).slice(0, 1500)}` : ''}
 - Audio configuré : ${audioSetup} (Voix: ${hasVoice ? `OUI via ${payload.voiceEngine || payload.voiceSource || 'edge'}` : 'NON'}, Musique: ${hasMusic ? 'OUI' : 'NON'}, SFX: ${hasSfx ? 'OUI' : 'NON'})
 - Préférences et décisions déjà choisies dans l’application : ${JSON.stringify({ format: payload.format, style: payload.style || payload.template, backgroundType: payload.backgroundType, backgroundColor: payload.backgroundColor, channel: payload.channelBrandKit?.name || payload.channelId, subtitles: payload.subtitles, audioSetup })}
 - Sous-titres : ${showSubtitles ? `OUI (${payload.subtitleType || 'type-wordbyword'})` : 'NON'}
@@ -839,20 +890,48 @@ Réponds uniquement en JSON :
 ${scriptInstruction}
 
 ASSETS LOCAUX CANDIDATS (01_Assets/ & Uploads utilisateur — ne pas utiliser sans pertinence exacte) :
-${localAssets.formattedLines.length > 0 ? localAssets.formattedLines.join('\n') : '- Aucun asset spécifique pré-uploadé (utiliser recherche logos/icônes/SVG/3D selon besoin).'}
+${localAssets.formattedLines.length > 0 ? localAssets.formattedLines.join('\n') : `- Aucun asset spécifique pré-uploadé. Rechercher des ressources pertinentes au sujet ou créer des éléments graphiques originaux adaptés. ${explicitThreeD ? 'La 3D est explicitement demandée.' : 'Ne pas introduire de 3D.'}`}
 
 ${researchBrief.hasResults ? `RÉSULTATS DE RECHERCHE WEB EN DIRECT (FAITS VÉRIFIÉS) :\n${researchBrief.summary}\nSOURCES À CONSULTER/CITER : ${researchBrief.sources.join(' | ')}` : ''}
 
 Génère la structure directrice, les moments nécessaires, les grandes familles d'assets, les skills réellement requis et les scripts disponibles. Respecte la personnalisation ci-dessus :`;
 
-    const preferredAi = 'kombo';
-    const aiResult = await callAiKomboWithMeta(systemPrompt, userPrompt, 0.7, preferredAi);
-    const aiResponse = aiResult.data;
+    let aiResult = await callAiKomboWithMeta(systemPrompt, userPrompt, 0.7, preferredAi, onProviderFailure, providerAffinity, onProviderSuccess);
+    let aiResponse = aiResult.data;
+    const hasUnauthorized3D = response => {
+        if (explicitThreeD || !response || typeof response !== 'object') return false;
+        const moments = [...(Array.isArray(response.moments) ? response.moments : []), ...(Array.isArray(response.scenes) ? response.scenes : [])];
+        const directionText = [
+            response.concept_summary,
+            response.visual_direction?.style_name,
+            response.visual_direction?.background_choice,
+            ...(Array.isArray(response.visual_direction?.artistic_rules) ? response.visual_direction.artistic_rules : []),
+            ...moments.flatMap(moment => [moment.label, moment.purpose, moment.content, moment.visual_treatment, moment.visual_description, moment.visual]),
+            ...(Array.isArray(response.asset_strategy) ? response.asset_strategy.flatMap(asset => [asset.category, asset.need, asset.resolution]) : [])
+        ];
+        return userRequestsThreeD(...directionText);
+    };
+    if (hasUnauthorized3D(aiResponse)) {
+        console.warn('[Roadmap AI] La première proposition a ajouté une direction 3D non demandée ; correction ciblée avant validation.');
+        aiResult = await callAiKomboWithMeta(
+            systemPrompt,
+            `${userPrompt}\n\nCORRECTION OBLIGATOIRE : ta proposition précédente a introduit une réalisation 3D non demandée. Recommence le storyboard en 2D uniquement, sans mentionner ni planifier Three.js, WebGL, GLB/GLTF, modèles ou objets 3D. Respecte le prompt et les réglages utilisateur.`,
+            0.2,
+            preferredAi,
+            onProviderFailure,
+            providerAffinity,
+            onProviderSuccess
+        );
+        aiResponse = aiResult.data;
+    }
     const engineUsed = `${aiResult.provider} (${aiResult.model})`;
 
     let md = '';
     if (aiResponse && typeof aiResponse === 'object' && (Array.isArray(aiResponse.moments) && aiResponse.moments.length > 0 || Array.isArray(aiResponse.scenes) && aiResponse.scenes.length > 0) && Array.isArray(aiResponse.required_scripts)) {
         const generatedMoments = Array.isArray(aiResponse.moments) ? aiResponse.moments : aiResponse.scenes;
+        if (hasUnauthorized3D(aiResponse)) {
+            throw new Error('Le plan de production a introduit une réalisation 3D absente de votre demande. La génération est arrêtée ; relancez la création pour obtenir une direction 2D fidèle au brief.');
+        }
         const incompleteIndex = generatedMoments.findIndex(moment =>
             !String(moment.label || moment.title || moment.visual_format || '').trim() ||
             !String(moment.visual_treatment || moment.visual_description || moment.visual || moment.purpose || '').trim() ||
@@ -860,17 +939,21 @@ Génère la structure directrice, les moments nécessaires, les grandes familles
             (hasVoice && !String(moment.narration_text || moment.voice_over || moment.voiceover || moment.text || '').trim())
         );
         if (incompleteIndex >= 0) {
-            throw new Error(`Le storyboard IA est incomplet (moment ${incompleteIndex + 1}). Aucune structure générique ne sera ajoutée.`);
+            throw new Error(`Le plan IA est incomplet (moment ${incompleteIndex + 1}). Aucune structure générique ne sera ajoutée.`);
         }
         if (hasVoice && hasCustomScript && !normalizeScript(aiResponse, scriptText)) {
-            throw new Error('Le storyboard ne respecte pas le script fourni : le texte vocal doit être repris exactement et dans le même ordre.');
+            throw new Error('Le plan ne respecte pas le script fourni : le texte vocal doit être repris exactement et dans le même ordre.');
         }
         const returnedSkills = (aiResponse.required_skills || []).map(item => typeof item === 'string' ? item : item?.name).filter(Boolean);
         const missingRoutedSkill = skillNames.find(name => !returnedSkills.includes(name));
-        if (missingRoutedSkill) throw new Error(`Le storyboard n’a pas conservé le skill routé ${missingRoutedSkill}. La génération est arrêtée pour préserver cette garde-fou.`);
+        if (missingRoutedSkill) throw new Error(`Le plan n’a pas conservé le skill routé ${missingRoutedSkill}. La génération est arrêtée pour préserver cette garde-fou.`);
         const returnedScripts = (aiResponse.required_scripts || []).map(item => typeof item === 'string' ? item : item?.file).filter(Boolean);
         const missingRoutedScript = selectedScripts.find(script => !returnedScripts.includes(script.file));
-        if (missingRoutedScript) throw new Error(`Le storyboard n’a pas conservé le script routé ${missingRoutedScript.file}. La génération est arrêtée pour préserver son choix d’outil.`);
+        if (missingRoutedScript) throw new Error(`Le plan n’a pas conservé le script routé ${missingRoutedScript.file}. La génération est arrêtée pour préserver son choix d’outil.`);
+        // La réponse storyboard ne peut pas ajouter une route que le routeur n'a pas retenue.
+        // En particulier, une suggestion Three.js ne doit jamais activer la 3D.
+        aiResponse.required_skills = selectedSkills.filter(skill => skillNames.includes(skill.name));
+        aiResponse.required_scripts = selectedScripts;
         console.log(`[Roadmap AI] Feuille de route générée via ${engineUsed} (${generatedMoments.length} moments directeurs).`);
         md = formatAiRoadmapToMarkdown(aiResponse, payload, {
             researchBrief,
@@ -880,19 +963,22 @@ Génère la structure directrice, les moments nécessaires, les grandes familles
             engineUsed
         });
     } else {
-        throw new Error("La génération du storyboard a échoué : la réponse IA doit fournir des moments directeurs et une liste des scripts. Aucune vidéo générique ne sera créée.");
+        throw new Error("La préparation du plan a échoué : la réponse IA doit fournir des moments directeurs et une liste des scripts. Aucune vidéo générique ne sera créée.");
     }
 
-    const targetDir = path.dirname(ROADMAP_PATH);
-    if (!fs.existsSync(targetDir)) {
-        fs.mkdirSync(targetDir, { recursive: true });
+    // Dans une création vidéo, le plan appartient au checkpoint du job. Écrire
+    // dans le fichier global partagé créerait des collisions entre créations.
+    if (!payload.internalOnly) {
+        const targetDir = path.dirname(ROADMAP_PATH);
+        if (!fs.existsSync(targetDir)) {
+            fs.mkdirSync(targetDir, { recursive: true });
+        }
+        fs.writeFileSync(ROADMAP_PATH, md, 'utf8');
     }
-
-    fs.writeFileSync(ROADMAP_PATH, md, 'utf8');
     return {
         success: true,
-        filePath: '09_Pages/feuille_de_route.md',
-        fullPath: ROADMAP_PATH,
+        filePath: payload.internalOnly ? null : '09_Pages/feuille_de_route.md',
+        fullPath: payload.internalOnly ? null : ROADMAP_PATH,
         content: md,
         engineUsed,
         skillsLoaded: [...skillsCtx.loadedSources, ...skillNames.map(name => `FULL:${name}`)],
