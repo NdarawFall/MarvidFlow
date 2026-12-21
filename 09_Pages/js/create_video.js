@@ -870,22 +870,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         function updateUploadBoxesVisibility(opt) {
             const boxVoice = document.getElementById('uploadBoxVoice');
             const boxMusic = document.getElementById('uploadBoxMusic');
-            if (!boxVoice || !boxMusic) return;
-
-            if (opt === 'voice_only') {
-                boxVoice.style.display = 'flex';
-                boxMusic.style.display = 'none';
-            } else if (opt === 'music_only') {
-                boxVoice.style.display = 'none';
-                boxMusic.style.display = 'flex';
-            } else if (opt === 'none') {
-                boxVoice.style.display = 'none';
-                boxMusic.style.display = 'none';
-            } else {
-                // full_mix ou par défaut
-                boxVoice.style.display = 'flex';
-                boxMusic.style.display = 'flex';
-            }
+            [boxVoice, boxMusic].filter(Boolean).forEach(box => { box.style.display = 'flex'; });
         }
 
         function selectAudioOption(opt) {

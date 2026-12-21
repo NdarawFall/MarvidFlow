@@ -214,67 +214,81 @@ function manualParseVtt(vtt) {
 
 // Transcription locale via Whisper ONNX (@xenova/transformers)
 async function transcribeAudio(audioPath) {
-    console.log('🎙️  1. Conversion audio en format 16kHz mono (optimisé Whisper)...');
-    const tempWav = path.join(path.dirname(audioPath), `_temp_${Date.now()}.wav`);
-    
+    console.log('🎙️  1. Conversion audio en PCM float32 16 kHz mono (optimisé Whisper)...');
+    const tempPcm = path.join(path.dirname(audioPath), `_temp_${Date.now()}.f32`);
     try {
-        execSync(`"${FFMPEG_BIN}" -y -i "${audioPath}" -ar 16000 -ac 1 -c:a pcm_s16le "${tempWav}"`, { stdio: 'ignore' });
-    } catch (e) {
-        console.error('Erreur conversion FFmpeg :', e.message);
-        throw e;
-    }
+        execSync(`"${FFMPEG_BIN}" -y -i "${audioPath}" -ar 16000 -ac 1 -acodec pcm_f32le -f f32le "${tempPcm}"`, { stdio: 'ignore' });
+        const pcmBuffer = fs.readFileSync(tempPcm);
+        if (pcmBuffer.length < 4 || pcmBuffer.length % 4 !== 0) {
+            throw new Error('FFmpeg a produit un flux audio PCM vide ou invalide.');
+        }
+        // Transformers.js ne peut pas décoder un chemin audio dans Node (pas d’AudioContext).
+        // Lui passer les échantillons Float32 évite ce décodage navigateur.
+        const audioData = new Float32Array(pcmBuffer.buffer.slice(
+            pcmBuffer.byteOffset,
+            pcmBuffer.byteOffset + pcmBuffer.byteLength
+        ));
 
-    console.log('🤖 2. Chargement du modèle Whisper local (CPU)...');
-    const { pipeline } = require('@xenova/transformers');
-    const transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny');
+        console.log('🤖 2. Chargement du modèle Whisper local (CPU)...');
+        const { pipeline } = require('@xenova/transformers');
+        const transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny');
 
-    console.log('📝 3. Transcription et extraction des timestamps mot-à-mot...');
-    const result = await transcriber(tempWav, {
-        chunk_length_s: 30,
-        return_timestamps: 'word'
-    });
+        console.log('📝 3. Transcription et extraction des timestamps mot-à-mot...');
+        const result = await transcriber(audioData, {
+            chunk_length_s: 30,
+            return_timestamps: 'word'
+        });
 
-    try { fs.unlinkSync(tempWav); } catch (e) {}
+        const chunks = result.chunks || [];
+        const cues = [];
 
-    const chunks = result.chunks || [];
-    const cues = [];
+        // Si Whisper retourne des segments horodatés, les regrouper en sous-titres lisibles.
+        if (chunks.length > 0) {
+            let sentenceWords = [];
+            let previousEnd = 0;
+            chunks.forEach((chunk, i) => {
+                const word = String(chunk.text || '').trim();
+                if (!word) return;
+                const wStart = chunk.timestamp?.[0] ?? previousEnd;
+                const wEnd = chunk.timestamp?.[1] ?? (wStart + 0.3);
+                previousEnd = wEnd;
+                sentenceWords.push({ word, start: wStart, end: wEnd });
 
-    // Si on a des chunks avec timestamps
-    if (chunks.length > 0) {
-        let sentenceWords = [];
-        let sStart = chunks[0].timestamp[0] || 0;
-        let sEnd = chunks[0].timestamp[1] || 1;
-
-        chunks.forEach((chunk, i) => {
-            const word = chunk.text.trim();
-            const wStart = chunk.timestamp[0] ?? sEnd;
-            const wEnd = chunk.timestamp[1] ?? (wStart + 0.3);
-
-            sentenceWords.push({ word, start: wStart, end: wEnd });
-
-            // Regrouper par petits paquets de 4-7 mots pour un sous-titre percutant
-            if (sentenceWords.length >= 6 || word.endsWith('.') || word.endsWith('!') || word.endsWith('?') || i === chunks.length - 1) {
-                const text = sentenceWords.map(sw => sw.word).join(' ');
+                // Regrouper par petits paquets de 4-7 mots pour un sous-titre percutant.
+                if (sentenceWords.length >= 6 || /[.!?]$/.test(word) || i === chunks.length - 1) {
+                    cues.push({
+                        start: sentenceWords[0].start,
+                        end: sentenceWords[sentenceWords.length - 1].end,
+                        text: sentenceWords.map(item => item.word).join(' '),
+                        words: sentenceWords
+                    });
+                    sentenceWords = [];
+                }
+            });
+            if (sentenceWords.length) {
                 cues.push({
                     start: sentenceWords[0].start,
                     end: sentenceWords[sentenceWords.length - 1].end,
-                    text,
+                    text: sentenceWords.map(item => item.word).join(' '),
                     words: sentenceWords
                 });
-                sentenceWords = [];
             }
-        });
-    } else {
-        const fullText = result.text.trim();
-        cues.push({
-            start: 0,
-            end: 5,
-            text: fullText,
-            words: splitTextIntoWords(fullText, 0, 5)
-        });
-    }
+        } else {
+            const fullText = (result.text || '').trim();
+            if (fullText) {
+                cues.push({
+                    start: 0,
+                    end: audioData.length / 16000,
+                    text: fullText,
+                    words: splitTextIntoWords(fullText, 0, audioData.length / 16000)
+                });
+            }
+        }
 
-    return cues;
+        return cues;
+    } finally {
+        try { fs.unlinkSync(tempPcm); } catch (e) {}
+    }
 }
 
 function generateSrt(cues) {

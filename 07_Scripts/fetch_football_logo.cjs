@@ -236,6 +236,7 @@ if (require.main === module) {
     let country = null;
     let searchOnly = false;
     let force = false;
+    let outPath = null;
     const queries = [];
 
     for (let i = 0; i < args.length; i++) {
@@ -244,6 +245,8 @@ if (require.main === module) {
             size = parseInt(args[++i], 10);
         } else if (a === '--country' || a === '-c') {
             country = args[++i];
+        } else if (a === '--out' || a === '-o') {
+            outPath = args[++i];
         } else if (a === '--search') {
             searchOnly = true;
             if (args[i + 1] && !args[i + 1].startsWith('-')) {
@@ -259,7 +262,7 @@ if (require.main === module) {
     if (queries.length === 0) {
         console.log(`⚽ Usage CLI :`);
         console.log(`  node 07_Scripts/fetch_football_logo.cjs "Real Madrid"`);
-        console.log(`  node 07_Scripts/fetch_football_logo.cjs "PSG" "Arsenal" "Barcelona"`);
+        console.log(`  node 07_Scripts/fetch_football_logo.cjs "PSG" --out assets/logo_psg.png`);
         console.log(`  node 07_Scripts/fetch_football_logo.cjs --search "milan"`);
         console.log(`  node 07_Scripts/fetch_football_logo.cjs "Bayern" --size 1500`);
         process.exit(0);
@@ -285,19 +288,29 @@ if (require.main === module) {
             console.log(`⚽ TÉLÉCHARGEMENT DE LOGOS DE FOOTBALL (football-logos.cc)`);
             console.log(`==================================================`);
 
+            let hadError = false;
             for (const q of queries) {
                 try {
                     process.stdout.write(`⏳ Récupération de "${q}"... `);
                     const res = await fetchFootballLogo(q, { size, country, force });
+                    let finalPath = res.relPath;
+                    if (outPath && queries.length === 1 && res.localPath && fs.existsSync(res.localPath)) {
+                        const absOut = path.resolve(outPath);
+                        fs.mkdirSync(path.dirname(absOut), { recursive: true });
+                        fs.copyFileSync(res.localPath, absOut);
+                        finalPath = absOut;
+                    }
                     console.log(`✅ [${res.fromCache ? 'CACHE' : 'TÉLÉCHARGÉ'}]`);
                     console.log(`   🏷️  Nom     : ${res.name} (${res.country})`);
-                    console.log(`   📁 Fichier : ${res.relPath} (${Math.round(res.size / 1024)} Ko)`);
+                    console.log(`   📁 Fichier : ${finalPath} (${Math.round(res.size / 1024)} Ko)`);
                     console.log(`   🌐 URL CDN : ${res.url}\n`);
                 } catch (err) {
+                    hadError = true;
                     console.log(`❌ Erreur: ${err.message}\n`);
                 }
             }
             console.log(`==================================================\n`);
+            if (hadError) process.exit(1);
         } catch (e) {
             console.error(`❌ Erreur fatale:`, e.message);
             process.exit(1);

@@ -2416,6 +2416,29 @@
             document.getElementById('toolCardYoutube')?.classList.toggle('active', isYoutube);
             document.getElementById('toolCardYoutube')?.setAttribute('aria-pressed', String(isYoutube));
             document.getElementById('toolWorkspaceYoutube')?.classList.toggle('active', isYoutube);
+            const isSkills = toolId === 'skills';
+            document.getElementById('toolCardSkills')?.classList.toggle('active', isSkills);
+            document.getElementById('toolCardSkills')?.setAttribute('aria-pressed', String(isSkills));
+            document.getElementById('toolWorkspaceSkills')?.classList.toggle('active', isSkills);
+        }
+
+        function checkAvailableSkills() {
+            const button = document.getElementById('skillsCheckButton');
+            const status = document.getElementById('skillsLibraryStatus');
+            if (!button || !status) return;
+            button.disabled = true;
+            button.textContent = 'Vérification…';
+            status.innerHTML = '<strong>Vérification du catalogue…</strong><p>Le catalogue distant n’est pas encore connecté à MarvidFlow.</p>';
+            window.setTimeout(() => {
+                button.disabled = false;
+                button.textContent = 'Vérifier les nouveautés';
+                status.innerHTML = '<strong>Aucun catalogue distant configuré pour le moment.</strong><p>Les catégories et le dossier cible sont prêts dans l’interface. Les téléchargements et la copie locale seront activés quand la source de skills sera définie.</p>';
+            }, 500);
+        }
+
+        function copyAvailableSkills() {
+            const status = document.getElementById('skillsLibraryStatus');
+            if (status) status.innerHTML = '<strong>Aucun skill à copier.</strong><p>Le catalogue n’est pas encore relié et aucun skill n’a été téléchargé.</p>';
         }
 
         async function renderToolsView() {
@@ -4769,15 +4792,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const wrapper = document.getElementById('scriptCollapsibleWrapper');
             const chk = document.getElementById('toggleScriptCheckbox');
             if (chk) chk.checked = active;
-            if (wrapper) {
-                if (active) {
-                    wrapper.classList.add('open');
-                    const scriptArea = document.getElementById('videoCustomScript');
-                    if (scriptArea) setTimeout(() => scriptArea.focus(), 250);
-                } else {
-                    wrapper.classList.remove('open');
-                }
-            }
+            if (wrapper && wrapper.tagName === 'DETAILS') wrapper.open = Boolean(active);
             updateCreationFormValidation();
         }
 
@@ -4806,26 +4821,13 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             customScriptContent = scriptText;
             isCustomScriptEnabled = hasCustomScript;
 
-            // Compteur Prompt
-            if (promptCounter) {
-                if (hasPrompt) {
-                    promptCounter.textContent = `${promptLen} caractères (Valide ✓)`;
-                    promptCounter.style.color = '#ffffff';
-                } else {
-                    promptCounter.textContent = `${promptLen} / 3 caractères min`;
-                    promptCounter.style.color = '#a3a3a3';
-                }
-            }
-
-            // Compteur Script Horodaté (100% Facultatif)
+            // Compteur Script Voix Off (sans blocage arbitraire)
             if (scriptCounter) {
-                if (hasCustomScript) {
-                    scriptCounter.textContent = `${scriptLen} caractères (Script manuel actif ✓)`;
-                    scriptCounter.style.color = '#ffffff';
-                } else {
-                    scriptCounter.textContent = `Facultatif (L'IA génère le script automatiquement)`;
-                    scriptCounter.style.color = '#a3a3a3';
-                }
+                scriptCounter.textContent = `${scriptLen} caractère${scriptLen > 1 ? 's' : ''}`;
+                scriptCounter.style.color = scriptLen > 0 ? '#ffffff' : '#a3a3a3';
+            }
+            if (typeof window.syncVoiceCardsWithScript === 'function') {
+                window.syncVoiceCardsWithScript();
             }
 
             if (timingsCounter) {
@@ -4876,6 +4878,20 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 card.classList.remove('collapsed');
                 card.classList.add('open');
                 if (body) body.style.display = 'block';
+                if (cardId === 'hybridSceneSection') {
+                    const previewCard = document.getElementById('hybridPreviewSection');
+                    const previewBody = previewCard?.querySelector('.card-collapsible-body');
+                    const previewToggle = previewCard?.querySelector('.collapse-chevron-btn');
+                    if (previewCard) {
+                        previewCard.classList.add('collapsed');
+                        previewCard.classList.remove('open');
+                    }
+                    if (previewBody) previewBody.style.display = 'none';
+                    if (previewToggle) {
+                        previewToggle.setAttribute('aria-expanded', 'false');
+                        previewToggle.setAttribute('aria-label', 'Ouvrir le visualiseur');
+                    }
+                }
             } else {
                 card.classList.remove('open');
                 card.classList.add('collapsed');
@@ -5397,22 +5413,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         function updateUploadBoxesVisibility(opt) {
             const boxVoice = document.getElementById('uploadBoxVoice');
             const boxMusic = document.getElementById('uploadBoxMusic');
-            if (!boxVoice || !boxMusic) return;
-
-            if (opt === 'voice_only') {
-                boxVoice.style.display = 'flex';
-                boxMusic.style.display = 'none';
-            } else if (opt === 'music_only') {
-                boxVoice.style.display = 'none';
-                boxMusic.style.display = 'flex';
-            } else if (opt === 'none') {
-                boxVoice.style.display = 'none';
-                boxMusic.style.display = 'none';
-            } else {
-                // full_mix ou par défaut
-                boxVoice.style.display = 'flex';
-                boxMusic.style.display = 'flex';
-            }
+            [boxVoice, boxMusic].filter(Boolean).forEach(box => { box.style.display = 'flex'; });
         }
 
         function selectAudioOption(opt) {
@@ -5669,38 +5670,17 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
         function updateVoiceConfigBlockState(opt) {
             const disabledNotice = document.getElementById('voiceDisabledNotice');
             const container = document.getElementById('voiceInteractiveContainer');
-            const badge = document.getElementById('voiceConfigBadgeStatus');
-            const audioPreview = document.getElementById('createVideoAudioPreview');
 
-            const isDisabled = (opt === 'music_only' || opt === 'none');
-
-            if (disabledNotice) {
-                disabledNotice.style.display = isDisabled ? 'flex' : 'none';
-            }
-
+            // Architecture hybride : le bloc Voix Off reste toujours accessible
+            if (disabledNotice) disabledNotice.style.display = 'none';
             if (container) {
-                if (isDisabled) {
-                    container.style.opacity = '0.35';
-                    container.style.pointerEvents = 'none';
-                    if (audioPreview && typeof audioPreview.pause === 'function') audioPreview.pause();
-                } else {
-                    container.style.opacity = '1';
-                    container.style.pointerEvents = 'auto';
-                }
+                container.style.opacity = '1';
+                container.style.pointerEvents = 'auto';
             }
-
-            if (badge) {
-                if (opt === 'music_only') {
-                    badge.textContent = 'Désactivé (Option "Musique seulement" active)';
-                    badge.style.color = '#ff9f1c';
-                } else if (opt === 'none') {
-                    badge.textContent = 'Désactivé (Option "Sans audio" active)';
-                    badge.style.color = 'var(--text-muted)';
-                } else {
-                    badge.style.color = 'var(--text-muted)';
-                    updateVoiceBadgeStatus();
-                }
+            if (typeof window.syncVoiceCardsWithScript === 'function') {
+                window.syncVoiceCardsWithScript();
             }
+            updateVoiceBadgeStatus();
         }
 
         function updateVoiceBadgeStatus() {
@@ -8440,7 +8420,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             if (currentView !== 'settings') return;
             const mainEl = document.querySelector('main.app-main') || document.documentElement;
             const sections = [
-                document.getElementById('sec-general'),
                 document.getElementById('sec-voice'),
                 document.getElementById('sec-kombo'),
                 document.getElementById('sec-api'),
@@ -8463,7 +8442,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             }
 
             const mainRect = mainEl.getBoundingClientRect ? mainEl.getBoundingClientRect() : { top: 0 };
-            let activeId = 'sec-general';
+            let activeId = 'sec-voice';
 
             sections.forEach(sec => {
                 const rect = sec.getBoundingClientRect();
@@ -8692,10 +8671,32 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             }
         }
 
+        let generatedVoicePreviewPath = '';
+        async function removeGeneratedVoicePreview() {
+            if (!generatedVoicePreviewPath) return;
+            const audio = document.getElementById('audioPreview');
+            audio?.pause();
+            const response = await fetch('/api/delete-asset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ relativePath: generatedVoicePreviewPath }) });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.error || 'Suppression impossible');
+            generatedVoicePreviewPath = '';
+            if (audio) { audio.removeAttribute('src'); audio.load(); audio.style.display = 'none'; }
+            document.getElementById('generatedVoiceActions')?.remove();
+            const status = document.getElementById('testVoiceStatus');
+            if (status) status.textContent = 'Fichier généré supprimé.';
+        }
+
         async function testVoiceGeneration() {
             const btn = document.getElementById('btnTestVoice');
             const status = document.getElementById('testVoiceStatus');
-            const audioPreview = document.getElementById('audioPreview');
+            let audioPreview = document.getElementById('audioPreview');
+            if (!audioPreview && status) {
+                audioPreview = document.createElement('audio');
+                audioPreview.id = 'audioPreview';
+                audioPreview.controls = true;
+                audioPreview.style.cssText = 'display:none;width:min(100%,420px);margin-top:8px;';
+                status.insertAdjacentElement('afterend', audioPreview);
+            }
             const text = document.getElementById('testVoiceText').value.trim();
             const apiKey = document.getElementById('apiKeyElevenlabs').value.trim();
             const voiceId = document.getElementById('elevenlabsVoiceId').value.trim();
@@ -8732,9 +8733,21 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
                 }
 
                 status.innerHTML = `<span style="color:#22c55e;">✅ Voix off générée avec succès (${Math.round(data.sizeBytes / 1024)} Ko) !</span>`;
+                generatedVoicePreviewPath = data.relativePath;
                 audioPreview.src = data.relativePath + '?t=' + Date.now();
                 audioPreview.style.display = 'block';
                 audioPreview.play().catch(() => {});
+                let actions = document.getElementById('generatedVoiceActions');
+                if (!actions) {
+                    actions = document.createElement('div');
+                    actions.id = 'generatedVoiceActions';
+                    actions.style.cssText = 'display:flex;align-items:center;gap:10px;margin-top:8px;';
+                    const remove = document.createElement('button');
+                    remove.type = 'button'; remove.className = 'btn-secondary'; remove.textContent = 'Supprimer ce fichier';
+                    remove.onclick = async () => { remove.disabled = true; try { await removeGeneratedVoicePreview(); } catch (error) { status.textContent = error.message; remove.disabled = false; } };
+                    actions.appendChild(remove);
+                    audioPreview.insertAdjacentElement('afterend', actions);
+                }
             } catch (err) {
                 status.innerHTML = `<span style="color:#ff4444;">❌ ${err.message}</span>`;
             } finally {

@@ -94,6 +94,11 @@ heygen-new/
 ├── 05_Scenes/                  # [Éphémère] Scènes modulaires unitaires générées par l'IA
 ├── 06_Templates/               # Gabarits maîtres pour la production rapide
 ├── 07_Scripts/                 # Boîte à outils et moteurs exécutables du studio
+│   ├── download_stock.cjs      # Téléchargeur local d'images/vidéos stock libres de droits (anti-hotlink)
+│   ├── run_assets_manifest.cjs # Exécuteur déterministe du contrat assets.json (statuts + anti-hotlink)
+│   ├── youtube_vision_pipeline.cjs # Pipeline YouTube transcript-first + Gemini API (cache JSON + 429)
+│   ├── concat_segments.cjs     # Assemblage FFmpeg par chapitres (concat, -stream_loop -1, overlays)
+│   ├── hybrid_routes.cjs       # Routes back-end déterministes montées par studio-server.cjs
 │   ├── studio-server.cjs       # Serveur Node.js local de l'application Studio (port 3000)
 │   ├── ai_director.cjs         # Moteur orchestrateur autonome de création vidéo par IA
 │   ├── ai_kombo.cjs            # Module d'assemblage multi-sources vidéo et voix

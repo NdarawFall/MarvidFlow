@@ -855,6 +855,9 @@
                         <button type="button" id="toolCardYoutube" class="tool-catalog-card active" aria-pressed="true" onclick="selectToolWorkspace('youtube')">
                             <span class="tool-catalog-title">yt-dlp</span>
                         </button>
+                        <button type="button" id="toolCardSkills" class="tool-catalog-card" aria-pressed="false" onclick="selectToolWorkspace('skills')">
+                            <span class="tool-catalog-title">Skills</span>
+                        </button>
                     </div>
 
                     <section id="toolWorkspaceYoutube" class="tool-workspace active" aria-labelledby="toolYoutubeTitle">
@@ -917,6 +920,34 @@
                         <div class="youtube-downloads-section">
                             <div class="youtube-downloads-heading"><h3>Téléchargements enregistrés</h3><button type="button" class="renders-refresh" onclick="loadYoutubeDownloads()">Actualiser</button></div>
                             <div id="youtubeDownloadsList" class="youtube-downloads-list" aria-live="polite">Chargement…</div>
+                        </div>
+                    </section>
+
+                    <section id="toolWorkspaceSkills" class="tool-workspace" aria-labelledby="toolSkillsTitle">
+                        <header class="tool-workspace-header">
+                            <div>
+                                <h2 id="toolSkillsTitle">Skills pour les IA</h2>
+                                <p>Parcours les compétences à utiliser dans ton IA web ou locale.</p>
+                            </div>
+                            <button type="button" id="skillsCheckButton" class="renders-refresh" onclick="checkAvailableSkills()">Vérifier les nouveautés</button>
+                        </header>
+
+                        <div class="skills-category-list" aria-label="Catégories de skills">
+                            <span>Montage vidéo</span>
+                            <span>Identité de chaîne</span>
+                            <span>Styles vidéo</span>
+                        </div>
+                        <div class="skills-library-empty" id="skillsLibraryStatus" role="status" aria-live="polite">
+                            <strong>Le catalogue de skills n’est pas encore configuré.</strong>
+                            <p>Quand le catalogue sera prêt, tu pourras parcourir les skills disponibles et les télécharger ici.</p>
+                        </div>
+                        <div class="skills-install-row">
+                            <label class="tool-field-label" for="skillsInstallPath">Dossier local pour les skills téléchargés</label>
+                            <div class="skills-install-controls">
+                                <input id="skillsInstallPath" type="text" value="%USERPROFILE%\\.marvidflow\\skills" aria-describedby="skillsInstallHelp">
+                                <button type="button" id="skillsCopyButton" class="tool-secondary-action" onclick="copyAvailableSkills()">Copier les skills dans ce dossier</button>
+                            </div>
+                            <p id="skillsInstallHelp">Les skills pourront ensuite être utilisés par une IA web ou locale, par exemple Antigravity.</p>
                         </div>
                     </section>
                 </div>
@@ -1031,14 +1062,11 @@
         <aside class="settings-sidebar">
             <div class="sidebar-title">Navigation</div>
             <nav class="sidebar-nav">
-                <a href="#sec-general" class="sidebar-link active" onclick="activateNav(this, event)">
-                    <span>Général & Format</span>
-                </a>
-                <a href="#sec-voice" class="sidebar-link" onclick="activateNav(this, event)">
+                <a href="#sec-voice" class="sidebar-link active" onclick="activateNav(this, event)">
                     <span>Voix Off</span>
                 </a>
                 <a href="#sec-kombo" class="sidebar-link" onclick="activateNav(this, event)">
-                    <span>Kombo IA</span>
+                    <span>Gemini (YouTube)</span>
                 </a>
                 <a href="#sec-api" class="sidebar-link" onclick="activateNav(this, event)">
                     <span>Clés API</span>
@@ -1064,51 +1092,7 @@
         <!-- MAIN CONTENT -->
         <main class="settings-content">
             
-            <!-- 1. FORMAT & AFFICHAGE -->
-            <section class="card" id="sec-general">
-                <div class="card-header">
-                    <div class="card-title">
-                        <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-                        <span>Format & Résolution d'Affichage</span>
-                    </div>
-                    <span class="card-badge">Système</span>
-                </div>
-
-                <div class="form-grid">
-                    <div class="form-row">
-                        <label class="form-label">Format par Défaut</label>
-                        <select class="form-select" id="prefFormat">
-                            <option value="16:9" selected>16:9 — Paysage (1920 × 1080 - YouTube / Desktop)</option>
-                            <option value="9:16">9:16 — Portrait (1080 × 1920 - TikTok / Reels / Shorts)</option>
-                            <option value="1:1">1:1 — Carré (1080 × 1080 - Instagram Post)</option>
-                            <option value="4:5">4:5 — Portrait (1080 × 1350 - Instagram Feed)</option>
-                            <option value="21:9">21:9 — Ultra-Large (2560 × 1080 - Cinématique)</option>
-                        </select>
-                    </div>
-
-                    <div class="form-row">
-                        <label class="form-label">Fréquence d'Images (FPS)</label>
-                        <select class="form-select" id="prefFps">
-                            <option value="30" selected>30 FPS (Standard Vidéo Web / YouTube)</option>
-                            <option value="60">60 FPS (Ultra-Fluide)</option>
-                        </select>
-                    </div>
-
-                    <div class="form-row" style="grid-column: 1 / -1;">
-                        <label class="form-label">Style de Montage / Template par Défaut</label>
-                        <select class="form-select" id="prefTemplate">
-                            <option value="none" selected>Sans template (Génération libre)</option>
-                            <option value="Story_vox_style">Story Vox Style (Infographies 2D & Motion Design)</option>
-                            <option value="Saas_Motion_Design">SaaS Motion Design (Présentation produit, UI & Features)</option>
-                            <option value="Stikman_history">Stickman History (Storytelling & Zooms Ken Burns)</option>
-                            <option value="Iman_Gadzhi_Style">Iman Gadzhi Style (Documentaire sombre & Haute finance)</option>
-                            <option value="trash_style">Trash Style (Punk edit, chaos & collages)</option>
-                        </select>
-                    </div>
-                </div>
-            </section>
-
-            <!-- 2. VOIX OFF (ELEVENLABS & EDGE TTS) & MODÈLE IA -->
+            <!-- VOIX OFF (ELEVENLABS & EDGE TTS) & MODÈLE IA -->
             <section class="card" id="sec-voice">
                 <div class="card-header">
                     <div class="card-title" style="color: #ffffff;">
@@ -1228,45 +1212,43 @@
                 </div>
             </section>
 
-            <!-- 3. KOMBO IA -->
+            <!-- 3. GEMINI API (EX-KOMBO IA DÉSACTIVÉ) -->
             <section class="card" id="sec-kombo">
                 <div class="card-header">
                     <div class="card-title">
                         <svg class="icon" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07"></path></svg>
-                        <span>Kombo IA</span>
+                        <span>Gemini API (Vérification YouTube)</span>
                     </div>
-                    <span class="card-badge">Fournisseurs IA</span>
+                    <span class="card-badge">Optionnel</span>
                 </div>
                 <div class="form-grid">
-                    <!-- ============================================================= -->
-                    <!-- KOMBO IA                                                      -->
-                    <!-- ============================================================= -->
                     <div class="form-row" style="grid-column: 1 / -1;">
-
-                        <!-- CONSTRUCTEUR DE KOMBO IA (ORDRE DE PRIORITÉ) -->
-                        <div class="kombo-container">
-                            <div class="kombo-header-row">
-                                <div style="font-size: 13.5px; font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-                                    <span>Ordre de Priorité du Kombo (de A à Z)</span>
-                                </div>
-                                <div style="display: flex; gap: 8px; align-items: center;">
-                                    <button type="button" class="btn-secondary" id="btnTestEntireKombo" onclick="testEntireKomboChain()" style="padding: 6px 14px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;">
-                                        <svg class="icon" viewBox="0 0 24 24" style="width:13px; height:13px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-                                        <span>Tester le Kombo complet</span>
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- CONTENEUR DES CARTES ORDONNÉES DU KOMBO -->
-                            <div class="kombo-list" id="komboListWrapper">
-                                <!-- Injecté dynamiquement par renderKomboListUI() -->
-                            </div>
-                            
-                            <!-- BOX DES RÉSULTATS DU TEST KOMBO -->
-                            <div id="komboTestResultsBox" style="display: none; margin-top: 14px; padding: 12px 14px; background: #08090b; border: 1px dashed rgba(255, 255, 255, 0.15); border-radius: 8px; font-size: 12px; font-family: 'JetBrains Mono', monospace;">
-                            </div>
+                        <p style="margin: 0; font-size: 13px; color: var(--text-muted);">
+                            La clé Google AI Studio sert uniquement à vérifier visuellement les courts extraits YouTube filtrés par sous-titres (offre gratuite, sans facturation automatique).
+                        </p>
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label" for="apiKeyGoogle">
+                            <span>Clé Google AI Studio</span>
+                            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Obtenir une clé ↗</a>
+                        </label>
+                        <div class="input-password-wrapper">
+                            <input class="form-input" type="password" id="apiKeyGoogle" placeholder="AIzaSy...">
+                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('apiKeyGoogle', this)" title="Afficher / Masquer">
+                                <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                            </button>
                         </div>
-
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label" for="prefGeminiModel">
+                            <span>Modèle Gemini (GEMINI_MODEL)</span>
+                        </label>
+                        <input class="form-input" type="text" id="prefGeminiModel" placeholder="gemini-3.5-flash-lite">
+                        <small style="color:var(--text-muted);">Configurable selon les modèles disponibles dans Google AI Studio Free Tier.</small>
+                    </div>
+                    <div class="kombo-container" style="display:none;">
+                        <div class="kombo-list" id="komboListWrapper"></div>
+                        <div id="komboTestResultsBox" style="display:none;"></div>
                     </div>
                 </div>
             </section>
@@ -1318,22 +1300,10 @@
                         <div><h3>Intelligence artificielle</h3><p>Clés utilisées par les modèles d’IA pour générer et traiter le contenu.</p></div>
                     </div>
 
-                    <!-- GOOGLE AI STUDIO (GEMINI) -->
-                    <div class="form-row">
-                        <label class="form-label">
-                            <span>Google AI Studio (Gemini)</span>
-                            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Obtenir une clé ↗</a>
-                        </label>
-                        <div class="input-password-wrapper">
-                            <input class="form-input" type="password" id="apiKeyGoogle" placeholder="AIzaSy...">
-                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('apiKeyGoogle', this)" title="Afficher / Masquer">
-                                <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                            </button>
-                        </div>
-                    </div>
+                    <!-- Google AI Studio déplacé dans la section Gemini (YouTube) ci-dessus pour éviter les doublons d'ID -->
 
-                    <!-- TAVILY WEB SEARCH -->
-                    <div class="form-row">
+                    <!-- TAVILY WEB SEARCH (masqué — architecture hybride) -->
+                    <div class="form-row" style="display:none;">
                         <label class="form-label">
                             <span>Tavily · Recherche web pour les vidéos</span>
                             <a href="https://app.tavily.com/home" target="_blank" rel="noreferrer">Créer une clé ↗</a>
@@ -1347,8 +1317,8 @@
                         <small style="color:var(--text-muted);">Offre gratuite annoncée : 1 000 crédits par mois, sans carte bancaire. Le test envoie une recherche réelle.</small>
                     </div>
 
-                    <!-- GROQ CLOUD AI (INFÉRENCE ULTRA-RAPIDE) -->
-                    <div class="form-row">
+                    <!-- GROQ CLOUD AI (masqué — architecture hybride) -->
+                    <div class="form-row" style="display:none;">
                         <label class="form-label">
                             <span>Groq Cloud</span>
                             <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Obtenir une clé gratuite ↗</a>
@@ -1361,8 +1331,8 @@
                         </div>
                     </div>
 
-                    <!-- OPENROUTER (MODÈLES GRATUITS NVIDIA & MULTI-IA) -->
-                    <div class="form-row">
+                    <!-- OPENROUTER (masqué — architecture hybride) -->
+                    <div class="form-row" style="display:none;">
                         <label class="form-label">
                             <span>OpenRouter</span>
                             <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">Obtenir une clé ↗</a>
@@ -1375,10 +1345,10 @@
                         </div>
                     </div>
 
-                    <div class="api-category-heading">
+                    <div class="api-category-heading" style="display:none;">
                         <div><h3>Cloudflare Workers AI</h3><p>Utilise un modèle Cloudflare comme fournisseur IA de secours.</p></div>
                     </div>
-                    <div class="form-row">
+                    <div class="form-row" style="display:none;">
                         <label class="form-label"><span>Account ID Cloudflare</span><a href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer">Tableau de bord ↗</a></label>
                         <div class="input-password-wrapper">
                             <input class="form-input" type="password" id="cloudflareAccountId" placeholder="ID du compte Cloudflare" autocomplete="off">
@@ -1387,7 +1357,7 @@
                             </button>
                         </div>
                     </div>
-                    <div class="form-row">
+                    <div class="form-row" style="display:none;">
                         <label class="form-label"><span>API Token Cloudflare</span><a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noreferrer">Créer un token ↗</a></label>
                         <div class="input-password-wrapper">
                             <input class="form-input" type="password" id="cloudflareApiToken" placeholder="Token avec accès Workers AI">
@@ -1612,67 +1582,7 @@
                     </div>
                 </div>
 
-                <!-- 1. CHAMP DE PROMPT EN HAUT (TOUJOURS OUVERT) -->
-        <section class="prompt-card">
-            <div class="prompt-header" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-                <span class="prompt-title">
-                    <svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                    <span>1. Prompt Général</span>
-                </span>
-                <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                    <div class="create-engine-picker" role="button" tabindex="0" onclick="openCreateVideoKomboModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCreateVideoKomboModal();}" aria-haspopup="dialog" aria-controls="createVideoKomboModal" title="Régler les fournisseurs du Kombo IA" style="display: flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.05); padding: 3px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12); cursor: pointer;">
-                        <svg class="icon" viewBox="0 0 24 24" style="width: 13px; height: 13px; color: #d4d4d8;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-                        <span style="font-size: 11.5px; color: #ffffff; font-weight: 600; white-space: nowrap;">Moteur IA : Kombo</span>
-                    </div>
-
-                    <span class="folder-badge" style="background: rgba(255, 255, 255, 0.08); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.2);">Étape 1 / 2</span>
-                    <!-- Switch pour activer/désactiver le script horodaté -->
-                    <label class="switch-script-container" title="Activer pour renseigner un script scène par scène">
-                        <input type="checkbox" id="toggleScriptCheckbox" onchange="toggleScriptBlock(this.checked)">
-                        <span class="switch-script-track">
-                            <span class="switch-script-thumb"></span>
-                        </span>
-                        <span class="switch-script-label">Script horodaté</span>
-                    </label>
-                </div>
-            </div>
-            <textarea class="prompt-textarea" id="videoPrompt" placeholder="Décrivez votre sujet, l'angle éditorial, le ton ou les directives générales..."></textarea>
-
-            <div class="prompt-hint" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-                <span>Contexte et direction éditoriale globale.</span>
-                <span id="promptCharCount" style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 600; color: #a3a3a3;">
-                    0 caractère
-                </span>
-            </div>
-        </section>
-
-        <!-- 1.BIS SCRIPT HORODATÉ DANS SON CONTENEUR COLLAPSIBLE FLUIDE (DÉSACTIVÉ PAR DÉFAUT) -->
-        <div class="script-collapsible-wrapper" id="scriptCollapsibleWrapper">
-            <section class="prompt-card" id="scriptDirectCard" style="border-left: 3px solid rgba(255, 255, 255, 0.45);">
-                <div class="prompt-header">
-                    <span class="prompt-title" style="color: #ffffff;">
-                        <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-                        <span>2. Script Horodaté</span>
-                    </span>
-                    <span class="folder-badge" style="background: rgba(255, 255, 255, 0.08); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.2);">Étape 2 / 2</span>
-                </div>
-                
-                <textarea class="prompt-textarea" id="videoCustomScript" style="min-height: 160px; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12.5px; line-height: 1.55;" placeholder="[00:00 - 00:05] Scène 1 : Intro Hook
-Voix : &quot;Voici le classement officiel du Ballon d'Or 2024.&quot;
-Visuel : Titre 3D avec slow push-in de caméra.
-
-[00:05 - 00:10] Scène 2 : #10 Harry Kane
-Voix : &quot;À la 10e place, Harry Kane avec 52 buts.&quot;
-Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure basse."></textarea>
-
-                <div class="prompt-hint" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-                    <span id="scriptTimingsCount" style="color: #a3a3a3; font-weight: 500;">⏳ Format attendu : [00:00 - 00:03]</span>
-                    <span id="scriptCharCount" style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 600; color: #a3a3a3;">
-                        0 caractère
-                    </span>
-                </div>
-            </section>
-        </div>
+        <textarea id="videoPrompt" style="display:none;"></textarea>
 
         <!-- 2. CHOIX DU FORMAT DE LA VIDÉO (PLIABLE - PLIÉ PAR DÉFAUT) -->
         <section class="card collapsible-card collapsed" id="formatCardSection" style="padding: 16px 20px;">
@@ -1727,8 +1637,8 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
             </div>
         </section>
 
-        <!-- 2-A. TYPE DE MONTAGE (SIMPLE VS DYNAMIQUE) -->
-        <section class="card collapsible-card collapsed" id="montageModeCardSection" style="padding: 16px 20px;">
+        <!-- 2-A. TYPE DE MONTAGE (masqué — conçu à l'extérieur en HTML/CSS) -->
+        <section class="card collapsible-card collapsed" id="montageModeCardSection" style="display: none;">
             <div class="collapsible-header" onclick="toggleCardSection('montageModeCardSection')">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <div class="choice-icon" style="width: 32px; height: 32px; border-radius: 8px;">
@@ -1766,8 +1676,8 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
             </div>
         </section>
 
-        <!-- 2-BIS. CHOIX DU FOND DE BASE DE LA VIDÉO (PLIÉ PAR DÉFAUT, CONTRÔLES EN HAUT, MOCKUP ANDROID EN BAS) -->
-        <section class="card collapsible-card collapsed" id="backgroundCardSection" style="padding: 16px 20px;">
+        <!-- 2-BIS. CHOIX DU FOND DE BASE (masqué — défini directement dans le HTML de la scène) -->
+        <section class="card collapsible-card collapsed" id="backgroundCardSection" style="display: none;">
             <div class="collapsible-header" onclick="toggleCardSection('backgroundCardSection')">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <div class="choice-icon" style="width: 32px; height: 32px; border-radius: 8px;">
@@ -1934,8 +1844,8 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
             </div>
         </section>
 
-        <!-- 3. SÉLECTION DU STYLE DE MONTAGE (PLIABLE - PLIÉ PAR DÉFAUT) -->
-        <section class="card collapsible-card collapsed" id="montageStyleSection" style="padding: 16px 20px;">
+        <!-- 3. SÉLECTION DU STYLE DE MONTAGE (masqué — conçu à l'extérieur) -->
+        <section class="card collapsible-card collapsed" id="montageStyleSection" style="display: none;">
             <div class="collapsible-header" onclick="toggleCardSection('montageStyleSection')">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <div class="choice-icon" style="width: 32px; height: 32px; border-radius: 8px;">
@@ -1959,8 +1869,8 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
             </div>
         </section>
 
-        <!-- 4. CONFIGURATION DU MONTAGE (PLIABLE - PLIÉ PAR DÉFAUT) -->
-        <div id="blankStyleOptionsCard" class="card collapsible-card collapsed" style="border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.02); padding: 16px 20px;">
+        <!-- 4. CONFIGURATION DU MONTAGE (masqué — remplacé par Voix Off + Scène HTML) -->
+        <div id="blankStyleOptionsCard" class="card collapsible-card collapsed" style="display: none;">
             <div class="collapsible-header" onclick="toggleCardSection('blankStyleOptionsCard')">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <div class="choice-icon" style="width: 32px; height: 32px; border-radius: 8px;">
@@ -2007,7 +1917,7 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                             </div>
 
                             <!-- OPTION 3 : MIX COMPLET -->
-                            <div class="audio-choice-card" id="audioCardFullMix" onclick="selectAudioOption('full_mix')">
+                            <div class="audio-choice-card selected" id="audioCardFullMix" onclick="selectAudioOption('full_mix')">
                                 <div class="choice-card-header">
                                     <div class="choice-icon">
                                         <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
@@ -2019,7 +1929,7 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                             </div>
 
                             <!-- OPTION 5 : SANS AUDIO -->
-                            <div class="audio-choice-card selected" id="audioCardNone" onclick="selectAudioOption('none')">
+                            <div class="audio-choice-card" id="audioCardNone" onclick="selectAudioOption('none')">
                                 <div class="choice-card-header">
                                     <div class="choice-icon">
                                         <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
@@ -2113,6 +2023,15 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                         </div>
                     </div>
 
+                    <details id="scriptCollapsibleWrapper" class="voice-script-details">
+                        <summary><span>Script de la voix off</span><small id="scriptCharCount">0 caractère</small></summary>
+                        <div class="voice-script-content">
+                            <input type="checkbox" id="toggleScriptCheckbox" checked hidden aria-hidden="true">
+                            <textarea class="prompt-textarea" id="videoCustomScript" placeholder="Collez ici le texte à faire lire par la voix sélectionnée..."></textarea>
+                            <span class="voice-script-hint">Le script sert à la génération de la voix test et de la voix finale.</span>
+                        </div>
+                    </details>
+
                     <!-- PANNEAU ELEVENLABS (MODERNE AVEC DRAPEAU ET RECHERCHE) -->
                     <div id="voicePanelEleven" style="display: flex; flex-direction: column; gap: 10px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 14px;">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -2194,8 +2113,32 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                         <p style="margin: 0; line-height: 1.5;">🎙️ <strong>Vous utiliserez votre propre enregistrement :</strong> Déposez simplement votre fichier MP3 ou WAV dans le bloc <strong>« Attribution des Médias »</strong> plus bas. Il sera synchronisé avec votre vidéo sans faire appel à un moteur de synthèse vocale.</p>
                     </div>
 
-                    <!-- LECTEUR AUDIO INTERNE POUR PRÉÉCOUTE -->
-                    <audio id="createVideoAudioPreview" style="display: none;"></audio>
+                    <!-- BARRE D'ACTIONS VOIX OFF HYBRIDE : TEST EDGE TTS / VOIX FINALE / TRANSCRIPT -->
+                    <div class="hv-voice-actions">
+                        <button type="button" class="hv-voice-action hv-voice-action-test" id="hvBtnTestEdge" title="Génère un fichier test avec la voix Edge sélectionnée">
+                            <span class="hv-voice-action-icon" aria-hidden="true">▶</span><span>Générer une voix test</span>
+                        </button>
+                        <button type="button" class="hv-voice-action hv-voice-action-final" id="hvBtnGenFinalVoice" title="Génère la voix off finale avec le moteur sélectionné">
+                            <span class="hv-voice-action-icon" aria-hidden="true">♫</span><span>Générer la voix finale</span>
+                        </button>
+                        <button type="button" class="hv-voice-action hv-voice-action-transcript" id="hvBtnTranscript" disabled title="Disponible uniquement une fois la voix off finale générée ou importée">
+                            <span class="hv-voice-action-icon" aria-hidden="true">≡</span><span>Générer le transcript</span>
+                        </button>
+                        <span id="hvVoiceHint" class="hv-voice-hint">Activez le script pour utiliser Edge TTS ou ElevenLabs.</span>
+                    </div>
+                    <div id="hvVoiceStatus" class="hv-voice-status" style="display:none; font-size:12px; padding:8px 12px; border-radius:8px; border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.04);"></div>
+                    <div id="hvGeneratedVoiceActions" class="hv-voice-test-actions" hidden>
+                        <audio id="hvVoiceTestAudio" controls preload="none"></audio>
+                        <button type="button" class="hv-voice-delete" id="hvBtnDeleteGeneratedVoice">Supprimer cette voix</button>
+                    </div>
+                    <section id="hvTranscriptResult" class="hv-transcript-result" hidden aria-live="polite">
+                        <div class="hv-transcript-heading"><div><h4>Transcript généré</h4><span id="hvTranscriptMeta"></span></div>
+                            <button type="button" id="hvBtnCopyTranscript" class="hv-transcript-copy" title="Copier le transcript" aria-label="Copier le transcript">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>
+                            </button>
+                        </div>
+                        <pre id="hvTranscriptText" class="hv-transcript-text"></pre>
+                    </section>
                 </div>
             </div>
         </section>
@@ -2486,7 +2429,7 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
                     <!-- BOX 3 : MUSIQUE DE FOND -->
                     <div class="form-row media-card-item" id="uploadBoxMusic">
                         <div class="media-header">
-                            <span class="media-title">Musique de Fond</span>
+                            <span class="media-title">Musique</span>
                             <span class="folder-badge" id="pathBadgeMusic">01_Assets/Musiques/</span>
                         </div>
 
@@ -2528,13 +2471,128 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
             </div>
         </section>
 
-        <!-- ACTION BAR ÉPURÉE SANS TEXTE PERTURBANT -->
-        <div class="action-bar" style="display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 0;">
-            <button class="btn-generate" id="btnSubmitGenerate" onclick="submitVideoCreation()" disabled>
+        <!-- BLOCS HYBRIDES INTÉGRÉS (MÊME STYLE COLLAPSIBLE QUE FORMAT / VOIX / SOUS-TITRES) -->
+        <section class="card collapsible-card" id="hybridSceneSection" style="border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.02); padding: 16px 20px;">
+            <div class="collapsible-header" onclick="toggleCardSection('hybridSceneSection')">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="choice-icon" style="width: 32px; height: 32px; border-radius: 8px;">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                    </div>
+                    <h3 class="card-title" style="font-size: 14px; margin: 0; font-weight: 600;">Séquence & Médias</h3>
+                </div>
+                <div class="collapse-chevron-btn">
+                    <svg class="collapse-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </div>
+            </div>
+            <div class="card-collapsible-body" style="padding-top: 18px; display: flex; flex-direction: column; gap: 14px;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+                    <div class="form-row">
+                        <label class="form-label" for="hvProjectId"><span>Identifiant du projet</span></label>
+                        <input class="form-input" type="text" id="hvProjectId" value="mon-projet-01">
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label" for="hvSceneId"><span>ID de la séquence</span></label>
+                        <input class="form-input" type="text" id="hvSceneId" value="sequence_01">
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label" for="hvSceneTitle"><span>Titre de la séquence</span></label>
+                        <input class="form-input" type="text" id="hvSceneTitle" placeholder="Introduction">
+                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <div class="form-row">
+                        <label class="form-label" for="hvSceneHtml"><span>Code HTML de la séquence</span></label>
+                        <textarea class="prompt-textarea" id="hvSceneHtml" style="min-height: 120px; font-family: 'JetBrains Mono', monospace; font-size: 12px;" placeholder="Collez le HTML exposant window.SCENE_DURATION et window.setTime(t)"></textarea>
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label" for="hvAssetsJson"><span>Manifeste assets.json</span></label>
+                        <textarea class="prompt-textarea" id="hvAssetsJson" style="min-height: 120px; font-family: 'JetBrains Mono', monospace; font-size: 12px;" placeholder='{"assets": [{"id": "logo_nike", "tool": "brandfetch", "domain": "nike.com", "out": "assets/logo_nike.svg"}]}'></textarea>
+                    </div>
+                </div>
+                <div class="hv-sequence-tools">
+                    <button type="button" class="btn-primary" id="hvBtnImport">Importer la séquence</button>
+                    <button type="button" class="btn-secondary" id="hvBtnRunAssets">Récupérer les médias</button>
+                    <button type="button" class="btn-secondary" id="hvBtnRefreshAssets">Actualiser les emplacements</button>
+                </div>
+                <div id="hvImportNotice" style="display:none; font-size:12px; padding:8px 12px; border-radius:8px; border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.04);"></div>
+                <div id="hvAssetsGrid" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:10px;"></div>
+            </div>
+                <section class="card collapsible-card collapsed" id="hybridPreviewSection" style="border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.02); padding: 16px 20px;">
+            <div class="collapsible-header" onclick="toggleCardSection('hybridPreviewSection'); syncHybridPreviewChevron();">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="choice-icon" style="width: 32px; height: 32px; border-radius: 8px;"><svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg></div>
+                    <h3 class="card-title" style="font-size: 14px; margin: 0; font-weight: 600;">Visualiseur de séquence</h3>
+                </div>
+                <button type="button" class="collapse-chevron-btn" aria-label="Ouvrir le visualiseur" aria-expanded="false" onclick="event.stopPropagation(); toggleCardSection('hybridPreviewSection'); syncHybridPreviewChevron();"><svg class="collapse-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
+            </div>
+            <div class="card-collapsible-body hybrid-preview-body" style="display:none;">
+                <div id="hvPreviewStage" class="hv-preview-stage format-16-9">
+                    <iframe id="hvPreviewFrame" title="Aperçu de la séquence" sandbox="allow-scripts allow-same-origin" src="about:blank"></iframe>
+                    <div id="hvPreviewPlaceholder" class="hv-preview-placeholder">Collez ou modifiez le code HTML de la séquence pour afficher l’aperçu.</div>
+                    <button type="button" id="hvPreviewFullscreen" class="hv-preview-fullscreen" title="Afficher en plein écran" aria-label="Afficher le lecteur en plein écran">
+                        <svg class="hv-fullscreen-enter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"></path></svg>
+                        <svg class="hv-fullscreen-exit-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"></path></svg>
+                    </button>
+                </div>
+                <div class="hv-preview-controls">
+                    <button type="button" id="hvPreviewPlay" class="btn-secondary" disabled aria-label="Lire l’aperçu">▶ Lire</button>
+                    <input id="hvPreviewSeek" type="range" min="0" max="10" step="0.05" value="0" aria-label="Position de lecture" disabled>
+                    <span id="hvPreviewTime">00:00 / 00:10</span>
+                    <span id="hvPreviewStatus" role="status">En attente du code HTML.</span>
+                </div>
+            </div>
+        </section>
+        </section>
+
+        <section class="card collapsible-card collapsed" id="hybridYoutubeSection" style="border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.02); padding: 16px 20px;">
+            <div class="collapsible-header" onclick="toggleCardSection('hybridYoutubeSection')">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="choice-icon" style="width: 32px; height: 32px; border-radius: 8px;">
+                        <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"></rect><polygon points="10 9 16 12 10 15 10 9"></polygon></svg>
+                    </div>
+                    <h3 class="card-title" style="font-size: 14px; margin: 0; font-weight: 600;">Extraits YouTube ciblés</h3>
+                    <button type="button" class="btn-secondary" style="width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;" aria-label="Ajouter un extrait YouTube" title="Ajouter un extrait" onclick="event.stopPropagation(); addYoutubeExcerptFields()">+</button>
+                </div>
+                <div class="collapse-chevron-btn">
+                    <svg class="collapse-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </div>
+            </div>
+            <div class="card-collapsible-body" style="display: none; padding-top: 18px;">
+                <div id="hvYtFields" style="display:grid; gap:12px;">
+                    <div class="hv-yt-field-row" style="display:grid; grid-template-columns:1fr 1fr auto; gap:12px; align-items:end;">
+                        <div class="form-row"><label class="form-label"><span>URL YouTube</span></label><input class="form-input hv-yt-url" type="url" placeholder="https://www.youtube.com/watch?v=..."></div>
+                        <div class="form-row"><label class="form-label"><span>Mot-clé ou description visuelle</span></label><input class="form-input hv-yt-query" type="text" placeholder="ex: but en lucarne, graphique..."></div>
+                    </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap;">
+                    <button type="button" class="btn-secondary" id="hvBtnYtSearch">Rechercher dans les sous-titres</button>
+                    <span style="font-size:11.5px; color:var(--text-muted);">La vérification visuelle utilise la clé Gemini configurée dans Paramètres.</span>
+                </div>
+                <div id="hvYtNotice" style="display:none; margin-top:10px; font-size:12px; padding:8px 12px; border-radius:8px; border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.04);"></div>
+                <div id="hvYtCandidates" style="margin-top:10px; display:flex; flex-direction:column; gap:8px;"></div>
+                <div id="hvYtPreviewWrap" style="display:none; margin-top:12px;">
+                    <video id="hvYtVideo" controls style="width:100%; border-radius:8px; background:#000;"></video>
+                    <div style="margin-top:8px;">
+                        <div style="font-size:12px; color:var(--text-muted);">Découpe In / Out : <strong id="hvTrimLabel">0.0s → 0.0s</strong></div>
+                        <input type="range" id="hvTrimIn" min="0" max="10" step="0.1" value="0" style="width:100%;">
+                        <input type="range" id="hvTrimOut" min="0" max="10" step="0.1" value="10" style="width:100%;">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+
+
+        <!-- ACTION BAR : APERÇU / RENDU SEGMENTÉ / ASSEMBLAGE -->
+        <div class="action-bar hv-sequence-actions">
+            <button type="button" class="btn-generate hv-sequence-action" id="hvBtnRenderScene">
                 <svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                <span>Créer la vidéo</span>
+                <span>Rendre cette séquence</span>
             </button>
+            <button type="button" class="btn-secondary hv-sequence-action" id="hvBtnAssemble">Assembler la vidéo finale</button>
         </div>
+        <div id="hvRenderNotice" style="display:none; margin-bottom:14px; font-size:12px; padding:8px 12px; border-radius:8px; border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.04); text-align:center;"></div>
+        <button class="btn-generate" id="btnSubmitGenerate" onclick="submitVideoCreation()" style="display:none;" disabled><span>Créer la vidéo</span></button>
 
     
             </section>
@@ -3524,6 +3582,7 @@ Visuel : Portrait de Harry Kane avec socle acrylique pour cacher la coupure bass
     </div>
 
     <script src="js/kombo_picker.js?v=1"></script>
-    <script src="js/home.js?v=1.0.2"></script>
+    <script src="js/hybrid.js?v=8"></script>
+    <script src="js/home.js?v=1.0.4"></script>
 </body>
 </html>

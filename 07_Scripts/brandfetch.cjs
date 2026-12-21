@@ -29,7 +29,7 @@ function save(buf,dest){
 }
 
 // Iconify logos collection (logos, thesvg-color, simple-icons SVG haute qualite)
-function fromIconify(domain){
+function fromIconify(domain, customOut){
   var slug=domain.replace(/\.(?:com|net|org|io|gov|fr|co|ai|dev|app)$/i,'').toLowerCase().replace(/[\s_]/g,'-');
   var collections=['logos','thesvg-color','simple-icons'];
   return collections.reduce(function(p,col){
@@ -39,8 +39,8 @@ function fromIconify(domain){
       console.log('[Iconify:'+col+'] '+url);
       return httpGet(url).then(function(r){
         if(r.s===200&&r.t.indexOf('svg')!==-1&&r.b.length>100){
-          var dest=save(r.b,path.join(LOGOS_DIR,slug+'.svg'));
-          console.log('[OK] 01_Assets/Logos/'+path.basename(dest)+' (SVG '+col+')');
+          var dest=save(r.b, customOut || path.join(LOGOS_DIR,slug+'.svg'));
+          console.log('[OK] '+dest+' (SVG '+col+')');
           return dest;
         }
         return null;
@@ -53,15 +53,15 @@ function fromIconify(domain){
 }
 
 // Google Favicons (PNG, universel - fonctionne pour tous les sites)
-function fromGoogle(domain){
+function fromGoogle(domain, customOut){
   var url='https://www.google.com/s2/favicons?domain='+domain+'&sz=256';
   console.log('[Google Favicons] '+url);
   return httpGet(url).then(function(r){
     if(r.s===200&&r.t.indexOf('image')!==-1){
       var slug=domain.replace(/\./g,'_');
       var ext=r.t.indexOf('png')!==-1?'png':'ico';
-      var dest=save(r.b,path.join(LOGOS_DIR,slug+'_favicon.'+ext));
-      console.log('[OK] 01_Assets/Logos/'+path.basename(dest)+' (favicon PNG)');
+      var dest=save(r.b, customOut || path.join(LOGOS_DIR,slug+'_favicon.'+ext));
+      console.log('[OK] '+dest+' (favicon PNG)');
       return dest;
     }
     console.log('[Info] Google: aucun favicon trouve');
@@ -69,27 +69,34 @@ function fromGoogle(domain){
   }).catch(function(e){console.log('[Info] Google erreur: '+e.message);return null;});
 }
 
-async function downloadLogo(domain){
+async function downloadLogo(domain, customOut){
   console.log('\n=== '+domain+' ===');
   if(!fs.existsSync(LOGOS_DIR)) fs.mkdirSync(LOGOS_DIR,{recursive:true});
+  var resolvedOut = customOut ? path.resolve(customOut) : null;
   // Essaie Iconify en premier (SVG couleur de qualite)
-  var r=await fromIconify(domain);
+  var r=await fromIconify(domain, resolvedOut);
   // Fallback: Google Favicons
-  if(!r) r=await fromGoogle(domain);
+  if(!r) r=await fromGoogle(domain, resolvedOut);
   if(!r) console.log('[Echec] Aucun logo trouve pour: '+domain);
   return r;
 }
 
 async function main(){
-  var args=process.argv.slice(2);
+  var rawArgs=process.argv.slice(2);
+  var outPath=null;
+  var args=[];
+  for(var j=0;j<rawArgs.length;j++){
+    if(rawArgs[j]==='--out' && rawArgs[j+1]){ outPath=rawArgs[++j]; }
+    else if(!rawArgs[j].startsWith('-')){ args.push(rawArgs[j]); }
+  }
   if(!args.length){
     console.log('');
     console.log('LOGO DOWNLOADER - Gratuit, sans cle, sans limite');
-    console.log('Usage: node 05_Scripts/brandfetch.cjs <domaine> [domaine2...]');
+    console.log('Usage: node 07_Scripts/brandfetch.cjs <domaine> [--out <chemin>]');
     console.log('');
     console.log('Exemples:');
-    console.log('  node 05_Scripts/brandfetch.cjs nvidia.com');
-    console.log('  node 05_Scripts/brandfetch.cjs apple.com google.com netflix.com');
+    console.log('  node 07_Scripts/brandfetch.cjs nvidia.com');
+    console.log('  node 07_Scripts/brandfetch.cjs nike.com --out assets/logo_nike.svg');
     console.log('');
     console.log('Sources:');
     console.log('  1. Iconify  - SVG couleur (https://icon-sets.iconify.design/logos/)');
@@ -97,8 +104,11 @@ async function main(){
     process.exit(0);
   }
   var results=[];
+  var hadFailure=false;
   for(var i=0;i<args.length;i++){
-    var f=await downloadLogo(args[i]);
+    var targetOut = (args.length === 1) ? outPath : null;
+    var f=await downloadLogo(args[i], targetOut);
+    if(!f) hadFailure=true;
     results.push({d:args[i],f:f});
   }
   if(args.length>1){
@@ -107,6 +117,9 @@ async function main(){
       console.log('  '+r.d.padEnd(25)+' -> '+(r.f?'OK  '+path.basename(r.f):'Echec'));
     });
   }
-  process.exit(0);
+  process.exit(hadFailure ? 1 : 0);
 }
-main().catch(function(e){console.error('[Fatal]',e);process.exit(1);});
+if(require.main === module){
+  main().catch(function(e){console.error('[Fatal]',e);process.exit(1);});
+}
+module.exports = { downloadLogo };

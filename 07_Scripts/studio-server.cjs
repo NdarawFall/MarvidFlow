@@ -44,8 +44,25 @@ let renderState = {
 };
 let currentRenderProcess = null;
 
-// Intégration du moteur Orchestrateur IA MarvidFlow & Nettoyage Scratch
-const { runAiVideoPipeline } = require('./ai_director.cjs');
+// Orchestration multi-API IA historique désactivée par défaut (architecture hybride déterministe)
+const LEGACY_AI_ORCHESTRATION = process.env.MARVIDFLOW_LEGACY_AI === '1';
+const LEGACY_AI_ROUTES = new Set([
+    '/api/create-video-start',
+    '/api/create-video-resume',
+    '/api/create-video',
+    '/api/modify-video',
+    '/api/generate-roadmap',
+    '/api/save-roadmap',
+    '/api/validate-roadmap',
+    '/api/ai/test-provider',
+    '/api/research/test'
+]);
+const runAiVideoPipeline = (...args) => {
+    if (!LEGACY_AI_ORCHESTRATION) {
+        throw new Error('Orchestration multi-API IA désactivée. Utilisez le workflow hybride déterministe (assets.json + scene HTML).');
+    }
+    return require('./ai_director.cjs').runAiVideoPipeline(...args);
+};
 const { cleanupScratch, setVideoProcessLock } = require('./cleanup-scratch.cjs');
 
 // Registre des tâches de création vidéo en cours
@@ -236,6 +253,16 @@ global.getAppUpdateState = () => appUpdateState;
 
 const server = http.createServer(async (req, res) => {
     const cleanUrl = req.url.split('?')[0];
+
+    // Bloquer l'ancienne orchestration multi-API IA sauf activation explicite (MARVIDFLOW_LEGACY_AI=1)
+    if (!LEGACY_AI_ORCHESTRATION && LEGACY_AI_ROUTES.has(cleanUrl)) {
+        res.writeHead(410, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({
+            success: false,
+            deprecated: true,
+            error: 'Ancienne orchestration multi-API IA désactivée. Utilisez le workflow hybride déterministe (assets.json + scene HTML).'
+        }));
+    }
     // Redirection racine immédiate
     if (cleanUrl === '/' || cleanUrl === '') {
         res.writeHead(302, { 'Location': '/09_Pages/home.html' });
@@ -3289,6 +3316,12 @@ const server = http.createServer(async (req, res) => {
                 return res.end(JSON.stringify({ error: err.message }));
             }
         });
+        return;
+    }
+
+    // 5k. Routes hybrides déterministes (assets.json, slots, transcript final, YouTube ciblé, rendu segmenté)
+    const { handleHybridRoute } = require('./hybrid_routes.cjs');
+    if (await handleHybridRoute(req, res, cleanUrl, { userDataDir: USER_DATA_DIR })) {
         return;
     }
 

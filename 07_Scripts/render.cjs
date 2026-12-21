@@ -69,8 +69,23 @@ const CHROME_PATH = getChromePath();
 const FFMPEG_PATH = getFfmpegPath();
 const ROOT_DIR = process.env.VIBE_USER_DATA || path.resolve(__dirname, '..');
 
-// Fichier cible passé en paramètre ou par défaut
-const targetVideoParam = process.argv[2] || 'demo-video.html';
+// Arguments CLI : render.cjs <htmlFile> [--width W] [--height H] [--fps F] [--out PATH] [--transparent]
+const cliArgs = process.argv.slice(2);
+const getCliArg = (flag) => {
+    const i = cliArgs.indexOf(flag);
+    return i !== -1 && cliArgs[i + 1] ? cliArgs[i + 1] : null;
+};
+const targetVideoParam = cliArgs.find((a, idx) => {
+    if (a.startsWith('-')) return false;
+    const prev = cliArgs[idx - 1];
+    return !['--width', '--height', '--fps', '--out'].includes(prev);
+}) || 'demo-video.html';
+const WIDTH = parseInt(getCliArg('--width') || '1920', 10) || 1920;
+const HEIGHT = parseInt(getCliArg('--height') || '1080', 10) || 1080;
+const FPS = parseInt(getCliArg('--fps') || '30', 10) || 30;
+const TRANSPARENT = cliArgs.includes('--transparent');
+const CUSTOM_OUT = getCliArg('--out');
+
 let HTML_FILE = path.resolve(ROOT_DIR, targetVideoParam);
 if (!fs.existsSync(HTML_FILE)) {
     HTML_FILE = path.resolve(ROOT_DIR, '04_Videos', targetVideoParam);
@@ -80,13 +95,14 @@ if (!fs.existsSync(HTML_FILE)) {
 }
 const OUTPUT_DIR = path.resolve(ROOT_DIR, '08_Rendus');
 
-if (!fs.existsSync(OUTPUT_DIR)) {
-    fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-}
-
 const baseVideoName = path.basename(targetVideoParam);
-const OUTPUT_FILE = path.resolve(OUTPUT_DIR, baseVideoName.replace(/\.html$/i, '.mp4'));
-const FPS = 30;
+const defaultExt = TRANSPARENT ? '.webm' : '.mp4';
+const OUTPUT_FILE = CUSTOM_OUT
+    ? path.resolve(CUSTOM_OUT)
+    : path.resolve(OUTPUT_DIR, baseVideoName.replace(/\.html$/i, defaultExt));
+if (!fs.existsSync(path.dirname(OUTPUT_FILE))) {
+    fs.mkdirSync(path.dirname(OUTPUT_FILE), { recursive: true });
+}
 
 const { cleanupScratch, setVideoProcessLock } = require('./cleanup-scratch.cjs');
 
@@ -120,7 +136,7 @@ async function main() {
         '--use-angle=swiftshader',
         '--no-first-run',
         '--hide-scrollbars',
-        '--window-size=1920,1080',
+        `--window-size=${WIDTH},${HEIGHT}`,
         '--user-data-dir=' + tempProfile
     ]);
 
@@ -169,11 +185,16 @@ async function main() {
     await send('Page.enable', {}, sessionId);
     await send('Runtime.enable', {}, sessionId);
     await send('Emulation.setDeviceMetricsOverride', {
-        width: 1920,
-        height: 1080,
+        width: WIDTH,
+        height: HEIGHT,
         deviceScaleFactor: 1,
         mobile: false
     }, sessionId);
+    if (TRANSPARENT) {
+        await send('Emulation.setDefaultBackgroundColorOverride', {
+            color: { r: 0, g: 0, b: 0, a: 0 }
+        }, sessionId);
+    }
 
     console.log('📄 2. Chargement de la page HTML de la vidéo...');
     const fileUrl = `file:///${HTML_FILE.replace(/\\/g, '/')}`;
@@ -193,9 +214,12 @@ async function main() {
     await loadPromise;
     await new Promise(r => setTimeout(r, 600));
 
-    // Détection de la durée
+    // Détection de la durée (contrat hybride window.SCENE_DURATION en priorité)
     const evalResult = await send('Runtime.evaluate', {
         expression: `(() => {
+            if (typeof window.SCENE_DURATION === 'number' && window.SCENE_DURATION > 0) {
+                return window.SCENE_DURATION;
+            }
             if (window.__timeline && typeof window.__timeline.duration === 'function') {
                 const d = window.__timeline.duration();
                 if (d && d > 0) return d;
@@ -219,19 +243,13 @@ async function main() {
 
     const DURATION = evalResult.result.value || 4;
     const TOTAL_FRAMES = Math.round(FPS * DURATION);
-    console.log(`⏱️  Durée détectée : ${DURATION}s (${TOTAL_FRAMES} frames @ ${FPS} FPS)`);
+    console.log(`⏱️  Durée détectée : ${DURATION}s (${TOTAL_FRAMES} frames @ ${FPS} FPS, ${WIDTH}x${HEIGHT}${TRANSPARENT ? ', transparent' : ''})`);
 
     console.log('🎥 3. Démarrage du processus FFmpeg...');
-    const ffmpeg = spawn(FFMPEG_PATH, [
-        '-y',
-        '-f', 'image2pipe',
-        '-vcodec', 'png',
-        '-r', `${FPS}`,
-        '-i', '-',
-        '-c:v', 'libx264',
-        '-pix_fmt', 'yuv420p',
-        OUTPUT_FILE
-    ]);
+    const ffmpegArgs = TRANSPARENT
+        ? ['-y', '-f', 'image2pipe', '-vcodec', 'png', '-r', `${FPS}`, '-i', '-', '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0', OUTPUT_FILE]
+        : ['-y', '-f', 'image2pipe', '-vcodec', 'png', '-r', `${FPS}`, '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', OUTPUT_FILE];
+    const ffmpeg = spawn(FFMPEG_PATH, ffmpegArgs);
 
     let ffmpegErrLog = '';
     ffmpeg.stderr.on('data', d => {
@@ -254,7 +272,9 @@ async function main() {
 
         await send('Runtime.evaluate', {
             expression: `(() => {
-                if (window.__timeline && typeof window.__timeline.seek === 'function') {
+                if (typeof window.setTime === 'function') {
+                    window.setTime(${timeInSeconds});
+                } else if (window.__timeline && typeof window.__timeline.seek === 'function') {
                     window.__timeline.seek(${timeInSeconds});
                 } else if (window.__timelines) {
                     const vals = Object.values(window.__timelines);

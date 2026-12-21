@@ -8554,6 +8554,16 @@
         .tool-catalog-title { font-size: 13px; font-weight: 650; color: inherit; }
         .tool-workspace { display: none; padding-top: 20px; }
         .tool-workspace.active { display: block; }
+        .skills-category-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+        .skills-category-list span { padding: 6px 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 7px; color: #d4d4d8; font-size: 12px; }
+        .skills-library-empty { padding: 18px 0; border-top: 1px solid rgba(255,255,255,.1); border-bottom: 1px solid rgba(255,255,255,.1); color: #e4e4e7; }
+        .skills-library-empty strong { font-size: 13px; font-weight: 600; }
+        .skills-library-empty p, .skills-install-row > p { margin: 6px 0 0; color: #a1a1aa; font-size: 12px; line-height: 1.5; }
+        .skills-install-row { display: grid; gap: 8px; max-width: 760px; margin-top: 18px; }
+        .skills-install-controls { display: flex; align-items: center; gap: 10px; }
+        .skills-install-controls input { min-width: 0; flex: 1; height: 38px; padding: 0 11px; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; background: rgba(0,0,0,.2); color: #e4e4e7; }
+        .skills-install-controls button:disabled, #skillsCheckButton:disabled { opacity: .6; cursor: wait; }
+        @media (max-width: 640px) { .skills-install-controls { align-items: stretch; flex-direction: column; } }
         .tool-workspace-header, .youtube-downloads-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
         .tool-workspace-header h2, .youtube-downloads-heading h3 { margin: 0 0 4px; color: #f4f4f5; font-size: 17px; font-weight: 650; }
         .tool-workspace-header p { margin: 0; color: #a1a1aa; font-size: 12px; }
@@ -8766,3 +8776,102 @@
         @media (max-width:1150px) { #viewStoryboard .storyboard-meta-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } #viewStoryboard .storyboard-setting-item:nth-child(5) { border-left:0; } }
         @media (max-width:900px) { #viewStoryboard .storyboard-content-grid { grid-template-columns:minmax(0,1fr); gap:20px; } #viewStoryboard .storyboard-scenes-section { padding-right:0; } #viewStoryboard .storyboard-side-column { border-top:1px solid rgba(255,255,255,.12); border-left:0; padding-top:18px; } #viewStoryboard .storyboard-inspector { position:static; padding:0; } }
         @media (max-width:640px) { #viewStoryboard .storyboard-meta-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } #viewStoryboard .storyboard-setting-item:nth-child(odd) { border-left:0; } #viewStoryboard .storyboard-part { grid-template-columns:1fr; row-gap:4px; } #viewStoryboard .storyboard-part-meta, #viewStoryboard .storyboard-part h3, #viewStoryboard .storyboard-part p { grid-column:1; grid-row:auto; } #viewStoryboard .storyboard-part-meta { margin-bottom:2px; } #viewStoryboard .storyboard-part p { grid-template-columns:74px minmax(0,1fr); } #viewStoryboard .storyboard-footer .btn-generate { width:100%; } }
+/* Actions de génération de voix dans le bloc Moteur & Voix Off */
+.hv-voice-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    align-items: stretch;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, .09);
+}
+.hv-voice-action {
+    display: flex;
+    min-height: 48px;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 10px 13px;
+    border: 1px solid rgba(255, 255, 255, .13);
+    border-radius: 8px;
+    color: #e4e4e7;
+    background: #101010;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+.hv-voice-action:hover:not(:disabled) { border-color: rgba(255,255,255,.32); background: #181818; transform: translateY(-1px); }
+.hv-voice-action-test { border-color: rgba(16,185,129,.38); background: rgba(16,185,129,.08); }
+.hv-voice-action-test:hover:not(:disabled) { border-color: rgba(16,185,129,.7); background: rgba(16,185,129,.13); }
+.hv-voice-action-final { border-color: rgba(229,57,69,.5); color: #fff; background: #b92d38; }
+.hv-voice-action-final:hover:not(:disabled) { border-color: #f05a65; background: #ce3441; }
+.hv-voice-action:disabled { opacity: .42; cursor: not-allowed; }
+.hv-voice-action-icon { display: grid; flex: 0 0 26px; width: 26px; height: 26px; place-items: center; border-radius: 6px; color: #d4d4d8; background: rgba(255,255,255,.08); font-size: 13px; }
+.hv-voice-action-final .hv-voice-action-icon { color: #fff; background: rgba(0,0,0,.16); }
+.hv-voice-hint { grid-column: 1 / -1; color: var(--text-muted); font-size: 11.5px; }
+.hv-voice-test-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.hv-voice-test-actions[hidden] { display: none; }
+.hv-voice-test-actions audio { width: min(100%, 440px); height: 36px; }
+.hv-voice-delete { min-height: 36px; padding: 7px 11px; border: 1px solid rgba(239,68,68,.38); border-radius: 6px; color: #fca5a5; background: rgba(239,68,68,.08); font: inherit; font-size: 11px; cursor: pointer; }
+.hv-voice-delete:hover:not(:disabled) { border-color: rgba(239,68,68,.65); background: rgba(239,68,68,.14); }
+.hv-voice-delete:disabled { opacity: .5; cursor: wait; }
+.hv-voice-status { align-items: center; justify-content: space-between; gap: 12px; }
+.hv-error-copy { display: inline-grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; padding: 6px; border: 1px solid rgba(255,255,255,.16); border-radius: 6px; color: currentColor; background: rgba(255,255,255,.05); cursor: pointer; }
+.hv-error-copy:hover { background: rgba(255,255,255,.12); }
+.hv-error-copy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.hv-voice-action.is-progress { display: grid; grid-template-columns: 1fr; align-content: center; gap: 6px; border-color: rgba(229,57,69,.65); }
+.hv-progress-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
+.hv-progress-label strong { font-variant-numeric: tabular-nums; color: #fff; }
+.hv-progress-track { display: block; height: 4px; overflow: hidden; border-radius: 4px; background: rgba(0,0,0,.25); }
+.hv-progress-track i { display: block; height: 100%; border-radius: inherit; background: #fff; transition: width .3s ease; }
+.hv-transcript-result { padding: 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; background: rgba(255,255,255,.025); }
+.hv-transcript-result[hidden] { display: none; }
+.hv-transcript-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
+.hv-transcript-heading h4 { margin: 0; color: #f4f4f5; font-size: 12px; font-weight: 650; }
+.hv-transcript-heading span { display: block; margin-top: 3px; color: var(--text-muted); font-size: 10px; }
+.hv-transcript-copy { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; padding: 6px; border: 1px solid rgba(255,255,255,.15); border-radius: 6px; color: #dedee2; background: rgba(255,255,255,.04); cursor: pointer; }
+.hv-transcript-copy:hover { border-color: rgba(255,255,255,.32); background: rgba(255,255,255,.1); }
+.hv-transcript-copy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.hv-transcript-text { max-height: 260px; margin: 0; padding: 10px; overflow: auto; border-radius: 5px; color: #d4d4d8; background: #080808; font: 11px/1.65 'JetBrains Mono', monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hv-transcript-text { max-height: 130px; }
+.voice-script-details { padding: 10px 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 7px; background: rgba(255,255,255,.025); }
+.voice-script-details[hidden] { display: none; }
+.voice-script-details summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #e4e4e7; font-size: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+.voice-script-details summary::-webkit-details-marker { display: none; }
+.voice-script-details summary::after { content: '▾'; display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border: 1px solid rgba(255,255,255,.14); border-radius: 6px; color: #e4e4e7; background: rgba(255,255,255,.05); font-size: 17px; line-height: 1; transition: transform .18s ease, background .18s ease; }
+.voice-script-details[open] summary::after { transform: rotate(180deg); }
+.voice-script-details summary small { margin-left: auto; color: var(--text-muted); font-size: 10px; font-weight: 400; }
+.voice-script-content { display: grid; gap: 8px; padding-top: 10px; }
+.voice-script-content textarea { min-height: 120px !important; }
+.voice-script-hint { color: var(--text-muted); font-size: 10.5px; }
+.hv-sequence-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 14px 0; }
+.hv-sequence-action { flex: 0 1 320px; width: 320px; min-width: 0; min-height: 44px; height: 44px; justify-content: center; box-sizing: border-box; margin: 0; }
+.hv-sequence-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 4px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,.09); }
+.hv-sequence-tools button { min-height: 38px; }
+.hv-sequence-tools + #hvImportNotice { margin-top: 2px; }
+.hv-sequence-tools ~ #hvAssetsGrid { margin-top: 3px; }
+.hybrid-preview-body { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
+.hv-preview-stage { position: relative; display: flex; width: 100%; aspect-ratio: 16 / 9; align-items: center; justify-content: center; overflow: hidden; margin: 0 auto; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: #000; }
+.hv-preview-stage.format-9-16 { width: min(100%, 390px); aspect-ratio: 9 / 16; }
+.hv-preview-stage.format-1-1 { width: min(100%, 680px); aspect-ratio: 1 / 1; }
+.hv-preview-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+.hv-preview-placeholder { position: absolute; z-index: 1; display: grid; place-items: center; padding: 24px; color: #a1a1aa; font-size: 12px; text-align: center; }
+.hv-preview-placeholder[hidden] { display: none; }
+.hv-preview-controls { display: flex; align-items: center; gap: 10px; }
+.hv-preview-controls input[type="range"] { flex: 1; min-width: 80px; accent-color: #e53945; }
+.hv-preview-controls button { min-width: 88px; }
+.hv-preview-controls span { color: #a1a1aa; font-size: 10px; white-space: nowrap; }
+.hv-preview-controls #hvPreviewTime { color: #dedee2; font-family: 'JetBrains Mono', monospace; }
+#hybridPreviewSection .collapse-chevron-btn { padding: 0; cursor: pointer; }
+.hv-preview-fullscreen { position: absolute; right: 10px; bottom: 10px; z-index: 3; display: grid; width: 38px; height: 38px; place-items: center; padding: 8px; border: 1px solid rgba(255,255,255,.25); border-radius: 7px; color: #fff; background: rgba(0,0,0,.72); cursor: pointer; }
+.hv-preview-fullscreen:hover { background: rgba(0,0,0,.92); border-color: rgba(255,255,255,.48); }
+.hv-preview-fullscreen svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hv-fullscreen-exit-icon { display: none; }
+.hv-preview-stage:fullscreen { width: 100vw; height: 100vh; max-width: none; aspect-ratio: auto; border: 0; border-radius: 0; }
+.hv-preview-stage:fullscreen .hv-preview-fullscreen .hv-fullscreen-enter-icon { display: none; }
+.hv-preview-stage:fullscreen .hv-preview-fullscreen .hv-fullscreen-exit-icon { display: block; }
+@media (max-width: 560px) { .hv-sequence-actions { align-items: stretch; flex-direction: column; } .hv-sequence-action { flex-basis: 44px; width: 100%; } .hv-preview-controls { flex-wrap: wrap; } .hv-preview-controls input[type="range"] { order: 3; flex-basis: 100%; } .hv-preview-controls #hvPreviewStatus { flex-basis: 100%; } }
+@media (max-width: 720px) { .hv-voice-actions { grid-template-columns: 1fr; } .hv-voice-hint { grid-column: auto; } }
