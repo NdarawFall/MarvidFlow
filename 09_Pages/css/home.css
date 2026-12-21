@@ -8896,11 +8896,12 @@
 .hv-fullscreen-exit-icon { display: none; }
 .hv-preview-stage:fullscreen { width: 100vw; height: 100vh; max-width: none; aspect-ratio: auto; border: 0; border-radius: 0; }
 .hv-preview-stage:fullscreen { background: #858585; }
-.hv-preview-stage.format-1-1:fullscreen { background: #000; }
+.hv-preview-stage.format-1-1:fullscreen { background: #858585; }
+.hv-preview-stage.format-1-1:fullscreen::before { position: absolute; z-index: 0; top: 0; bottom: 0; left: 50%; width: min(100vw, 100vh); transform: translateX(-50%); background: #000; content: ''; }
 .hv-preview-stage:fullscreen iframe { inset: auto; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); }
 .hv-preview-stage.format-16-9:fullscreen iframe { width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16)); }
 .hv-preview-stage.format-9-16:fullscreen iframe { width: min(100vw, calc(100vh * 9 / 16)); height: min(100vh, calc(100vw * 16 / 9)); }
-.hv-preview-stage.format-1-1:fullscreen iframe { width: min(100vw, 100vh); height: min(100vw, 100vh); }
+.hv-preview-stage.format-1-1:fullscreen iframe { z-index: 1; width: min(100vw, 100vh); height: min(100vw, 100vh); }
 .hv-sequence-code-row { gap: 14px; }
 .hv-preview-stage:fullscreen .hv-preview-fullscreen .hv-fullscreen-enter-icon { display: none; }
 .hv-preview-stage:fullscreen .hv-preview-fullscreen .hv-fullscreen-exit-icon { display: block; }
