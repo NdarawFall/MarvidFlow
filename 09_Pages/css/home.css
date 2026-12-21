@@ -8561,7 +8561,7 @@
         .skills-library-empty p, .skills-install-row > p { margin: 6px 0 0; color: #a1a1aa; font-size: 12px; line-height: 1.5; }
         .skills-install-row { display: grid; gap: 8px; max-width: 760px; margin-top: 18px; }
         .skills-install-controls { display: flex; align-items: center; gap: 10px; }
-        .skills-install-controls input { min-width: 0; flex: 1; height: 38px; padding: 0 11px; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; background: rgba(0,0,0,.2); color: #e4e4e7; }
+        .skills-selected-folder { min-width: 0; flex: 1; color: #a1a1aa; font-size: 12px; overflow-wrap: anywhere; }
         .skills-install-controls button:disabled, #skillsCheckButton:disabled { opacity: .6; cursor: wait; }
         @media (max-width: 640px) { .skills-install-controls { align-items: stretch; flex-direction: column; } }
         .tool-workspace-header, .youtube-downloads-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }

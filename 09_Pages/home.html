@@ -942,9 +942,10 @@
                             <p>Quand le catalogue sera prêt, tu pourras parcourir les skills disponibles et les télécharger ici.</p>
                         </div>
                         <div class="skills-install-row">
-                            <label class="tool-field-label" for="skillsInstallPath">Dossier local pour les skills téléchargés</label>
+                            <span class="tool-field-label">Dossier local pour les skills téléchargés</span>
                             <div class="skills-install-controls">
-                                <input id="skillsInstallPath" type="text" value="%USERPROFILE%\\.marvidflow\\skills" aria-describedby="skillsInstallHelp">
+                                <button type="button" id="skillsChooseFolderButton" class="renders-refresh" onclick="chooseSkillsInstallDirectory()">Choisir un dossier</button>
+                                <span id="skillsInstallPath" class="skills-selected-folder" role="status">Aucun dossier sélectionné</span>
                                 <button type="button" id="skillsCopyButton" class="tool-secondary-action" onclick="copyAvailableSkills()">Copier les skills dans ce dossier</button>
                             </div>
                             <p id="skillsInstallHelp">Les skills pourront ensuite être utilisés par une IA web ou locale, par exemple Antigravity.</p>
@@ -3583,6 +3584,6 @@
 
     <script src="js/kombo_picker.js?v=1"></script>
     <script src="js/hybrid.js?v=8"></script>
-    <script src="js/home.js?v=1.0.4"></script>
+    <script src="js/home.js?v=1.0.5"></script>
 </body>
 </html>

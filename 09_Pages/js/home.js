@@ -6,6 +6,7 @@
         let globalSkillsCache = [];
         let allVideosList = [];
         let assetsCatalogList = [];
+        let skillsInstallDirectoryHandle = null;
 
         // Filtres
         let currentPlatformFilter = 'YouTube'; // PAR DÉFAUT SUR YOUTUBE !
@@ -2438,7 +2439,28 @@
 
         function copyAvailableSkills() {
             const status = document.getElementById('skillsLibraryStatus');
+            if (!skillsInstallDirectoryHandle) {
+                if (status) status.innerHTML = '<strong>Choisis d’abord un dossier de destination.</strong><p>Aucun skill n’a été copié.</p>';
+                return;
+            }
             if (status) status.innerHTML = '<strong>Aucun skill à copier.</strong><p>Le catalogue n’est pas encore relié et aucun skill n’a été téléchargé.</p>';
+        }
+
+        async function chooseSkillsInstallDirectory() {
+            const destination = document.getElementById('skillsInstallPath');
+            if (!destination) return;
+            if (typeof window.showDirectoryPicker !== 'function') {
+                destination.textContent = 'Le choix de dossier n’est pas disponible dans ce navigateur.';
+                return;
+            }
+            try {
+                const handle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'marvidflow-skills-install' });
+                skillsInstallDirectoryHandle = handle;
+                destination.textContent = `Dossier choisi : ${handle.name}`;
+                destination.title = 'Dossier de destination sélectionné';
+            } catch (error) {
+                if (error?.name !== 'AbortError') destination.textContent = `Impossible de sélectionner le dossier : ${error.message || error}`;
+            }
         }
 
         async function renderToolsView() {
