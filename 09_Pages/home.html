@@ -462,7 +462,7 @@
             <!-- VUE 3 : MONTAGE CLIENTS (TRANSPOSITION COMPLÈTE MONTEUR)  -->
             <!-- ========================================================= -->
             <section id="viewClients" class="view-panel">
-                <div class="view-header-row">
+                <div class="view-header-row clients-view-header">
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <button type="button" class="btn-card-action" onclick="openGlobalSkillsModal()" title="Consulter et gérer les directives de montage globales">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
@@ -929,13 +929,13 @@
                                 <h2 id="toolSkillsTitle">Skills pour les IA</h2>
                                 <p>Parcours les compétences à utiliser dans ton IA web ou locale.</p>
                             </div>
-                            <button type="button" id="skillsCheckButton" class="renders-refresh" onclick="checkAvailableSkills()">Vérifier les nouveautés</button>
+                            <button type="button" id="skillsCheckButton" class="renders-refresh" onclick="checkAvailableSkills()"><svg class="skills-refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9A7 7 0 0 1 18 6.5L20 12M4 12l2 5.5A7 7 0 0 0 18.4 15"></path></svg><span>Vérifier les nouveautés</span></button>
                         </header>
 
                         <div class="skills-category-list" aria-label="Catégories de skills">
-                            <span>Montage vidéo</span>
-                            <span>Identité de chaîne</span>
-                            <span>Styles vidéo</span>
+                            <button type="button" class="skills-category-card" onclick="openSkillsCategory('Montage vidéo')"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="13" width="50" height="38" rx="5"></rect><path d="m25 23 16 9-16 9zM7 22h8M49 42h8"></path></svg><span>Montage vidéo</span></button>
+                            <button type="button" class="skills-category-card" onclick="openSkillsCategory('Identité de chaîne')"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 7 52 18v28L32 57 12 46V18z"></path><circle cx="32" cy="26" r="7"></circle><path d="M20 44c2.5-6 7-9 12-9s9.5 3 12 9"></path></svg><span>Identité de chaîne</span></button>
+                            <button type="button" class="skills-category-card" onclick="openSkillsCategory('Styles vidéo')"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 14h42v36H11zM20 42l8-10 7 6 6-9 7 13z"></path><circle cx="23" cy="24" r="3"></circle><path d="M8 9h48M8 55h48"></path></svg><span>Styles vidéo</span></button>
                         </div>
                         <div class="skills-library-empty" id="skillsLibraryStatus" role="status" aria-live="polite">
                             <strong>Le catalogue de skills n’est pas encore configuré.</strong>
@@ -945,7 +945,7 @@
                             <span class="tool-field-label">Dossier local pour les skills téléchargés</span>
                             <div class="skills-install-controls">
                                 <button type="button" id="skillsChooseFolderButton" class="renders-refresh" onclick="chooseSkillsInstallDirectory()">Choisir un dossier</button>
-                                <span id="skillsInstallPath" class="skills-selected-folder" role="status">Aucun dossier sélectionné</span>
+                                <span id="skillsInstallPath" class="skills-selected-folder" role="status">Dossier par défaut : %USERPROFILE%\.marvidflow\skills</span>
                                 <button type="button" id="skillsCopyButton" class="tool-secondary-action" onclick="copyAvailableSkills()">Copier les skills dans ce dossier</button>
                             </div>
                             <p id="skillsInstallHelp">Les skills pourront ensuite être utilisés par une IA web ou locale, par exemple Antigravity.</p>
@@ -953,6 +953,16 @@
                     </section>
                 </div>
             </section>
+
+            <div id="skillsCategoryModal" class="skills-category-modal" hidden onclick="if(event.target===this)closeSkillsCategory()" role="presentation">
+                <section class="skills-category-modal-card" role="dialog" aria-modal="true" aria-labelledby="skillsCategoryModalTitle">
+                    <header class="skills-category-modal-header">
+                        <h2 id="skillsCategoryModalTitle">Skills</h2>
+                        <button type="button" class="skills-category-modal-close" onclick="closeSkillsCategory()" aria-label="Fermer">×</button>
+                    </header>
+                    <div id="skillsCategoryCards" class="skills-category-modal-grid" aria-live="polite"></div>
+                </section>
+            </div>
 
             <section id="viewRendus" class="view-panel">
                 <div class="renders-page">
@@ -1065,9 +1075,6 @@
             <nav class="sidebar-nav">
                 <a href="#sec-voice" class="sidebar-link active" onclick="activateNav(this, event)">
                     <span>Voix Off</span>
-                </a>
-                <a href="#sec-kombo" class="sidebar-link" onclick="activateNav(this, event)">
-                    <span>Gemini (YouTube)</span>
                 </a>
                 <a href="#sec-api" class="sidebar-link" onclick="activateNav(this, event)">
                     <span>Clés API</span>
@@ -1213,48 +1220,7 @@
                 </div>
             </section>
 
-            <!-- 3. GEMINI API (EX-KOMBO IA DÉSACTIVÉ) -->
-            <section class="card" id="sec-kombo">
-                <div class="card-header">
-                    <div class="card-title">
-                        <svg class="icon" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07"></path></svg>
-                        <span>Gemini API (Vérification YouTube)</span>
-                    </div>
-                    <span class="card-badge">Optionnel</span>
-                </div>
-                <div class="form-grid">
-                    <div class="form-row" style="grid-column: 1 / -1;">
-                        <p style="margin: 0; font-size: 13px; color: var(--text-muted);">
-                            La clé Google AI Studio sert uniquement à vérifier visuellement les courts extraits YouTube filtrés par sous-titres (offre gratuite, sans facturation automatique).
-                        </p>
-                    </div>
-                    <div class="form-row">
-                        <label class="form-label" for="apiKeyGoogle">
-                            <span>Clé Google AI Studio</span>
-                            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Obtenir une clé ↗</a>
-                        </label>
-                        <div class="input-password-wrapper">
-                            <input class="form-input" type="password" id="apiKeyGoogle" placeholder="AIzaSy...">
-                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('apiKeyGoogle', this)" title="Afficher / Masquer">
-                                <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="form-row">
-                        <label class="form-label" for="prefGeminiModel">
-                            <span>Modèle Gemini (GEMINI_MODEL)</span>
-                        </label>
-                        <input class="form-input" type="text" id="prefGeminiModel" placeholder="gemini-3.5-flash-lite">
-                        <small style="color:var(--text-muted);">Configurable selon les modèles disponibles dans Google AI Studio Free Tier.</small>
-                    </div>
-                    <div class="kombo-container" style="display:none;">
-                        <div class="kombo-list" id="komboListWrapper"></div>
-                        <div id="komboTestResultsBox" style="display:none;"></div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- 4. CLÉS API GÉNÉRALES & MÉDIAS -->
+            <!-- CLÉS API GÉNÉRALES & MÉDIAS -->
             <section class="card" id="sec-api">
                 <div class="card-header">
                     <div class="card-title">
@@ -1297,11 +1263,18 @@
 
                 <div class="form-grid api-key-source" aria-hidden="true">
 
+                    <div class="form-row">
+                        <label class="form-label" for="apiKeyGoogle"><span>Clé Google AI Studio</span><a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Obtenir une clé ↗</a></label>
+                        <div class="input-password-wrapper">
+                            <input class="form-input" type="password" id="apiKeyGoogle" placeholder="AIzaSy...">
+                            <button class="btn-toggle-eye" type="button" onclick="togglePasswordVisibility('apiKeyGoogle', this)" title="Afficher / Masquer"><svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+                        </div>
+                    </div>
+
                     <div class="api-category-heading">
                         <div><h3>Intelligence artificielle</h3><p>Clés utilisées par les modèles d’IA pour générer et traiter le contenu.</p></div>
                     </div>
 
-                    <!-- Google AI Studio déplacé dans la section Gemini (YouTube) ci-dessus pour éviter les doublons d'ID -->
 
                     <!-- TAVILY WEB SEARCH (masqué — architecture hybride) -->
                     <div class="form-row" style="display:none;">
@@ -1509,15 +1482,6 @@
                         <h3>Effets sonores</h3>
                         <p>Ambiances, transitions et sons d’impact pour donner du rythme à vos vidéos.</p>
                         <button class="download-resource-button" type="button" disabled aria-disabled="true">Télécharger</button>
-                    </article>
-                    <article class="download-resource-card">
-                        <div class="download-resource-icon skills" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="m9 10 2 2 4-4"/></svg>
-                        </div>
-                        <span class="download-resource-status" style="color:#10b981;">Pack externe universel</span>
-                        <h3>Skills de montage</h3>
-                        <p>Pack universel (.md / .zip) à donner à votre IA externe (Claude, ChatGPT, Grok, Gemini) pour préparer vos chaînes et scripts.</p>
-                        <button class="download-resource-button" type="button" onclick="openSkillsDownloadModal()" style="cursor:pointer;opacity:1;">Ouvrir &amp; Télécharger</button>
                     </article>
                     <article class="download-resource-card">
                         <div class="download-resource-icon subtitles" aria-hidden="true">
@@ -2840,13 +2804,8 @@
                 <button type="button" class="btn-modal-close" onclick="closeGlobalSkillsModal()">✕</button>
             </div>
             <div class="modal-body">
-                <div class="dropzone-box" onclick="document.getElementById('uploadGlobalSkillFile').click()">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                    <span>Cliquer pour ajouter un guide ou skill global (.md / .pdf)</span>
-                    <input type="file" id="uploadGlobalSkillFile" accept=".md,.pdf,text/*" style="display: none;" onchange="handleUploadGlobalSkill(event)">
-                </div>
-                <div class="files-list-box" id="globalSkillsListBox" style="max-height: 240px;">
-                    <!-- Liste dynamique des skills -->
+                <div class="global-skills-catalog" id="globalSkillsListBox" aria-live="polite">
+                    <p>Les skills monteur publiés apparaîtront ici sous forme de cartes avec leur image, leur titre et leur description. Aucun skill n’est encore disponible.</p>
                 </div>
             </div>
             <div class="modal-footer">
@@ -2874,24 +2833,24 @@
                 </div>
 
                 <div>
-                    <label class="form-label">Choisir le dossier de destination :</label>
+                    <label class="form-label asset-target-folder-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H10l2 2h6.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>Choisir le dossier de destination :</label>
                     <select class="form-select" id="uploadAssetTargetFolder">
-                        <option value="Videos">📁 01_Assets/Videos (B-Rolls & Clips)</option>
-                        <option value="Musiques">📁 01_Assets/Musiques (BGM & Musiques de fond)</option>
-                        <option value="SFX">📁 01_Assets/SFX (Bruitages & Transitions)</option>
-                        <option value="Effets_Sonores">📁 01_Assets/Effets_Sonores</option>
-                        <option value="Images">📁 01_Assets/Images</option>
-                        <option value="Illustrations">📁 01_Assets/Illustrations (Dessins & Éléments visuels)</option>
-                        <option value="Logos">📁 01_Assets/Logos (Marques & Identités)</option>
-                        <option value="Icones">📁 01_Assets/Icones (Pictogrammes)</option>
-                        <option value="Avatars">📁 01_Assets/Avatars</option>
-                        <option value="Voix_Off">📁 01_Assets/Voix_Off</option>
-                        <option value="3D">📁 01_Assets/3D</option>
-                        <option value="handwriting">📁 01_Assets/handwriting</option>
-                        <option value="Flags">📁 01_Assets/Flags</option>
-                        <option value="Maps">📁 01_Assets/Maps</option>
-                        <option value="Profiles">📁 01_Assets/Profiles</option>
-                        <option value="References">📁 01_Assets/References</option>
+                        <option value="Videos">01_Assets/Videos (B-Rolls & Clips)</option>
+                        <option value="Musiques">01_Assets/Musiques (BGM & Musiques de fond)</option>
+                        <option value="SFX">01_Assets/SFX (Bruitages & Transitions)</option>
+                        <option value="Effets_Sonores">01_Assets/Effets_Sonores</option>
+                        <option value="Images">01_Assets/Images</option>
+                        <option value="Illustrations">01_Assets/Illustrations (Dessins & Éléments visuels)</option>
+                        <option value="Logos">01_Assets/Logos (Marques & Identités)</option>
+                        <option value="Icones">01_Assets/Icones (Pictogrammes)</option>
+                        <option value="Avatars">01_Assets/Avatars</option>
+                        <option value="Voix_Off">01_Assets/Voix_Off</option>
+                        <option value="3D">01_Assets/3D</option>
+                        <option value="handwriting">01_Assets/handwriting</option>
+                        <option value="Flags">01_Assets/Flags</option>
+                        <option value="Maps">01_Assets/Maps</option>
+                        <option value="Profiles">01_Assets/Profiles</option>
+                        <option value="References">01_Assets/References</option>
                     </select>
                 </div>
 

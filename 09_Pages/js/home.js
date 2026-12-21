@@ -2428,13 +2428,27 @@
             const status = document.getElementById('skillsLibraryStatus');
             if (!button || !status) return;
             button.disabled = true;
-            button.textContent = 'Vérification…';
+            button.classList.add('is-checking');
+            button.querySelector('span').textContent = 'Vérification…';
             status.innerHTML = '<strong>Vérification du catalogue…</strong><p>Le catalogue distant n’est pas encore connecté à MarvidFlow.</p>';
             window.setTimeout(() => {
                 button.disabled = false;
-                button.textContent = 'Vérifier les nouveautés';
+                button.classList.remove('is-checking');
+                button.querySelector('span').textContent = 'Vérifier les nouveautés';
                 status.innerHTML = '<strong>Aucun catalogue distant configuré pour le moment.</strong><p>Les catégories et le dossier cible sont prêts dans l’interface. Les téléchargements et la copie locale seront activés quand la source de skills sera définie.</p>';
             }, 500);
+        }
+
+        function openSkillsCategory(category) {
+            const modal = document.getElementById('skillsCategoryModal');
+            const title = document.getElementById('skillsCategoryModalTitle');
+            if (title) title.textContent = category;
+            if (modal) modal.hidden = false;
+        }
+
+        function closeSkillsCategory() {
+            const modal = document.getElementById('skillsCategoryModal');
+            if (modal) modal.hidden = true;
         }
 
         function copyAvailableSkills() {
@@ -8443,7 +8457,6 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
             const mainEl = document.querySelector('main.app-main') || document.documentElement;
             const sections = [
                 document.getElementById('sec-voice'),
-                document.getElementById('sec-kombo'),
                 document.getElementById('sec-api'),
                 document.getElementById('sec-render'),
                 document.getElementById('sec-downloads')
@@ -8971,7 +8984,7 @@ Visuel : Dézoom fluide, centrage géométrique de la carte finale avec bouton d
       apiServiceCatalog.forEach(service => {
         const rows = service.fields.map(id => document.getElementById(id)?.closest('.form-row')).filter(Boolean);
         if (!rows.length) return;
-        rows.forEach(row => row.classList.add('api-service-row'));
+        rows.forEach(row => { row.classList.add('api-service-row'); row.style.display = ''; });
         if (service.id === 'cloudflare') rows.forEach(row => row.classList.add('api-cloudflare-field'));
         panels.set(service.id, { ...service, rows });
       });
